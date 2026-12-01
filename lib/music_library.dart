@@ -150,6 +150,32 @@ class MusicLibrary {
     return done;
   }
 
+  /// Writes each song's lyrics and downloaded cover into its file's tags,
+  /// after the user allows it. Null when they decline.
+  Future<({int written, String? error})?> writeIntoFiles(
+    List<Song> songs,
+  ) async {
+    final answer = await _channel.invokeMapMethod<String, Object?>(
+      'writeIntoFiles',
+      {
+        'songs': [
+          for (final song in songs)
+            {
+              'uri': song.uri.toString(),
+              'fileName': song.fileName,
+              'path': song.path,
+              'lyrics': await loadLyrics(song),
+            },
+        ],
+      },
+    );
+    if (answer == null) return null;
+    return (
+      written: answer['written'] as int,
+      error: answer['error'] as String?,
+    );
+  }
+
   /// Lets the user pick where to save [text]; false when cancelled.
   Future<bool> saveTextFile(String name, String mimeType, String text) async =>
       await _channel.invokeMethod<String>('saveTextFile', {

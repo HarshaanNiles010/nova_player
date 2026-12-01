@@ -71,5 +71,7 @@ flutter {
 }
 
 dependencies {
+    // Writes lyrics and covers into song files (LGPL).
+    implementation("net.jthink:jaudiotagger:3.0.1")
     testImplementation("junit:junit:4.13.2")
 }

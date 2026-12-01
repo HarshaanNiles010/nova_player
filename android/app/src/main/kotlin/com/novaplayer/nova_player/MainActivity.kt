@@ -38,6 +38,8 @@ class MainActivity : AudioServiceActivity() {
     // Backup and playlist files: the result and, when saving, the text to write.
     private var pendingFile: Pair<MethodChannel.Result, String?>? = null
     private var pendingTrashResult: MethodChannel.Result? = null
+    // Songs waiting for the user's OK to change their files.
+    private var pendingTagWrite: Pair<List<Map<String, String?>>, MethodChannel.Result>? = null
     private var pendingCaptureResult: MethodChannel.Result? = null
 
     // Library scans read many files; keep them off the UI thread and in order.
@@ -220,6 +222,10 @@ class MainActivity : AudioServiceActivity() {
                     result.success(null)
                 }
                 "rescanStorage" -> rescanStorage(result)
+                "writeIntoFiles" -> writeIntoFiles(
+                    call.argument<List<Map<String, String?>>>("songs") ?: emptyList(),
+                    result
+                )
                 "trashSongs" -> trashSongs(
                     call.argument<List<String>>("uris") ?: emptyList(),
                     call.argument<Boolean>("trash") ?: true,
@@ -392,10 +398,60 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    /** Asks once to change every song's file, then writes their lyrics and saved covers. */
+    private fun writeIntoFiles(songs: List<Map<String, String?>>, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            result.error("UNSUPPORTED", "Writing into files needs Android 11 or newer.", null)
+            return
+        }
+        val media = songs.mapNotNull { it["uri"] }.map(Uri::parse)
+            .filter { it.authority == MediaStore.AUTHORITY }
+        if (media.isEmpty()) {
+            runTagWrites(songs, result)
+            return
+        }
+        pendingTagWrite = songs to result
+        @Suppress("DEPRECATION")
+        startIntentSenderForResult(
+            MediaStore.createWriteRequest(contentResolver, media).intentSender,
+            WRITE_REQUEST, null, 0, 0, 0
+        )
+    }
+
+    /** Answers how many files were written and the first error, if any. */
+    private fun runTagWrites(songs: List<Map<String, String?>>, result: MethodChannel.Result) {
+        libraryExecutor.execute {
+            var written = 0
+            var error: String? = null
+            val paths = mutableListOf<String>()
+            for (song in songs) {
+                val fileName = song["fileName"] ?: continue
+                val cover = lrcFolder.savedCover(fileName)
+                if (song["lyrics"].isNullOrBlank() && cover == null) continue
+                try {
+                    TagWriter.write(this, Uri.parse(song["uri"]), fileName, song["lyrics"], cover)
+                    written++
+                    song["path"]?.takeIf { it.isNotEmpty() }?.let(paths::add)
+                } catch (e: Exception) {
+                    if (error == null) error = "$fileName: ${e.message ?: e.javaClass.simpleName}"
+                }
+            }
+            // Lets other apps see the new tags.
+            if (paths.isNotEmpty()) MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null)
+            runOnUiThread { result.success(mapOf("written" to written, "error" to error)) }
+        }
+    }
+
     @Deprecated("Deprecated in Android; still the FlutterActivity callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == WRITE_REQUEST) {
+            val (songs, result) = pendingTagWrite ?: return
+            pendingTagWrite = null
+            if (resultCode == RESULT_OK) runTagWrites(songs, result) else result.success(null)
+            return
+        }
         if (requestCode == TRASH_REQUEST) {
             pendingTrashResult?.success(resultCode == RESULT_OK)
             pendingTrashResult = null
@@ -683,5 +739,6 @@ class MainActivity : AudioServiceActivity() {
         private const val FILE_REQUEST = 1004
         private const val TRASH_REQUEST = 1005
         private const val CAPTURE_PERMISSION_REQUEST = 1006
+        private const val WRITE_REQUEST = 1007
     }
 }
