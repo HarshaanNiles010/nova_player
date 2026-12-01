@@ -18,6 +18,7 @@ class Song {
     this.path = '',
     this.start = Duration.zero,
     this.cueTrack = 0,
+    this.audiobook = false,
   }) : albumArtist = albumArtist ?? artist;
 
   factory Song.fromMap(Map<String, dynamic> map) {
@@ -49,6 +50,7 @@ class Song {
       path: map['path']?.toString() ?? '',
       start: Duration(milliseconds: (map['startMs'] as num?)?.toInt() ?? 0),
       cueTrack: (map['cueTrack'] as num?)?.toInt() ?? 0,
+      audiobook: map['audiobook'] == true,
     );
   }
 
@@ -89,6 +91,9 @@ class Song {
 
   /// Track number in the file's CUE sheet, 0 when the file is one song.
   final int cueTrack;
+
+  /// Android's media index marks it as an audiobook (Android 10+).
+  final bool audiobook;
 
   /// Whether [other] is on the same album as this song.
   bool sameAlbum(Song other) =>

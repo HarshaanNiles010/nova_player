@@ -1,3 +1,5 @@
+import 'audiobooks.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -251,7 +253,8 @@ class PlayerController extends ChangeNotifier {
     bool autoplay = true,
   }) async {
     if (order != null && !identical(order, songs)) songs = order;
-    if (shuffleEnabled) {
+    // Books always play their chapters in order.
+    if (shuffleEnabled && !isAudiobook(songs[baseIndex])) {
       _order = _shuffled(songs, first: songs[baseIndex]);
       _baseSequence = false;
       await _startAt(0, position: position, autoplay: autoplay);

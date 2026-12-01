@@ -10,6 +10,7 @@ import 'package:just_audio/just_audio.dart';
 
 import 'package:flutter/rendering.dart';
 
+import 'audiobooks.dart';
 import 'backup.dart';
 import 'downloads.dart';
 import 'duplicates.dart';
@@ -236,7 +237,7 @@ class _MusicHomePageState extends State<MusicHomePage>
   Future<void> _restoreSession() async {
     // Without a library nothing can be matched, and saving would wipe it.
     if (_songs.isEmpty) return;
-    final byId = {for (final song in _songs) song.id: song};
+    final byId = {for (final song in _allSongs) song.id: song};
     _player.shuffleEnabled = await _settings.loadShuffle();
     _player.restoreQueue([
       for (final id in await _settings.loadQueue()) ?byId[id],
@@ -245,10 +246,14 @@ class _MusicHomePageState extends State<MusicHomePage>
     // shortcut: resumes within the whole library, not the album or playlist
     // it was played from; save that list too if it matters.
     if (byId[id] case final song?) {
+      // A book resumes within its own chapters.
+      final order = isAudiobook(song)
+          ? booksIn(_allSongs)[bookOf(song)]!
+          : _playOrder;
       try {
         await _player.playAt(
-          _playOrder.indexOf(song),
-          order: _playOrder,
+          order.indexOf(song),
+          order: order,
           position: position,
           autoplay: false,
         );
@@ -285,6 +290,9 @@ class _MusicHomePageState extends State<MusicHomePage>
   void _savePosition() {
     if (_player.currentSong case final song?) {
       _settings.saveNowPlaying(song.id, _player.player.position);
+      if (isAudiobook(song)) {
+        Bookmarks.instance.save(song, _player.player.position);
+      }
     }
   }
 
@@ -318,12 +326,11 @@ class _MusicHomePageState extends State<MusicHomePage>
     }
   }
 
-  List<Song> _shownSongs() => _hidden.isEmpty
-      ? _allSongs
-      : [
-          for (final song in _allSongs)
-            if (!_hidden.contains(song.uri.toString())) song,
-        ];
+  /// The music library: hidden duplicates and audiobooks left out.
+  List<Song> _shownSongs() => [
+    for (final song in _allSongs)
+      if (!_hidden.contains(song.uri.toString()) && !isAudiobook(song)) song,
+  ];
 
   Future<void> _setHidden(List<Song> copies, bool hidden) async {
     final uris = copies.map((song) => song.uri.toString());
@@ -692,6 +699,8 @@ class _MusicHomePageState extends State<MusicHomePage>
             _openLibraryPage(SmartPlaylistsPage(player: _player)),
         onStats: () =>
             _openLibraryPage(StatsPage(player: _player, library: _songs)),
+        onAudiobooks: () =>
+            _openLibraryPage(AudiobooksPage(songs: _allSongs, player: _player)),
         onQueue: () {
           Navigator.pop(context);
           WidgetsBinding.instance.addPostFrameCallback(
@@ -3462,6 +3471,7 @@ class NovaDrawer extends StatelessWidget {
     required this.onPlaylists,
     required this.onSmartPlaylists,
     required this.onStats,
+    required this.onAudiobooks,
     required this.onQueue,
     required this.onSettings,
   });
@@ -3473,6 +3483,7 @@ class NovaDrawer extends StatelessWidget {
   final VoidCallback onPlaylists;
   final VoidCallback onSmartPlaylists;
   final VoidCallback onStats;
+  final VoidCallback onAudiobooks;
   final VoidCallback onQueue;
   final VoidCallback onSettings;
 
@@ -3532,6 +3543,11 @@ class NovaDrawer extends StatelessWidget {
               icon: Icons.auto_awesome_rounded,
               label: 'Smart Playlists',
               onTap: onSmartPlaylists,
+            ),
+            _DrawerItem(
+              icon: Icons.menu_book_rounded,
+              label: 'Audiobooks',
+              onTap: onAudiobooks,
             ),
             _DrawerItem(
               icon: Icons.queue_music_rounded,

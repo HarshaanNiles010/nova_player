@@ -46,6 +46,11 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 - The playback notification shows each song's cover.
 - In landscape, Now Playing shows the player on the left and lyrics on the right.
 
+**Audiobooks**
+- **Audiobooks** in the menu lists your books apart from your music: files Android files as audiobooks (for example in the phone's `Audiobooks` folder), `.m4b` files, and songs with the genre "Audiobook". Each album is a book and its files are chapters, played in order even with shuffle on.
+- Every book remembers its chapter and position, also across restarts. Tap a book to carry on, or the ↻ button to start over. Speed and the sleep timer work as for music.
+- Books stay out of the music library, shuffle and smart playlists. Chapter marks inside a single `.m4b` file are not read yet, so a one-file book plays as one long chapter.
+
 **Playlists**
 - Make your own playlists and drag songs into any order.
 - Make a playlist from what you've played: My Playlists → From history (or Make a playlist from these on the Recently played tab). Pick today, 7 days, 30 days, a year or all time, untick anything you don't want, and name it. Skipped songs are left out.

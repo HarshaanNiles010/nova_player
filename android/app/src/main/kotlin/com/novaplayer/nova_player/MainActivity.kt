@@ -659,8 +659,14 @@ class MainActivity : AudioServiceActivity() {
         projection += MediaStore.Audio.Media.DATA
         val hasRelativePath = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         if (hasRelativePath) projection += MediaStore.Audio.Media.RELATIVE_PATH
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND " +
-            "${MediaStore.Audio.Media.DURATION} > 0"
+        // Audiobooks (e.g. in the Audiobooks folder) are flagged apart from music, from Android 10.
+        val hasAudiobooks = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        if (hasAudiobooks) projection += MediaStore.Audio.Media.IS_AUDIOBOOK
+        val selection = (if (hasAudiobooks) {
+            "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.IS_AUDIOBOOK} != 0)"
+        } else {
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        }) + " AND ${MediaStore.Audio.Media.DURATION} > 0"
 
         libraryExecutor.execute {
         try {
@@ -692,6 +698,8 @@ class MainActivity : AudioServiceActivity() {
                 val pathIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
                 val relativePathIndex =
                     if (hasRelativePath) cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH) else -1
+                val audiobookIndex =
+                    if (hasAudiobooks) cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.IS_AUDIOBOOK) else -1
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idIndex)
@@ -710,6 +718,7 @@ class MainActivity : AudioServiceActivity() {
                         "genre" to if (genreIndex >= 0) cursor.getString(genreIndex) else null,
                         "dateAdded" to cursor.getLong(addedIndex) * 1000, // seconds to ms
                         "size" to cursor.getLong(sizeIndex),
+                        "audiobook" to (audiobookIndex >= 0 && cursor.getInt(audiobookIndex) != 0),
                         "path" to cursor.getString(pathIndex),
                         "folder" to if (relativePathIndex >= 0) {
                             (cursor.getString(relativePathIndex) ?: "").trimEnd('/')
