@@ -203,6 +203,16 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
                 "getFilesDir" -> result.success(filesDir.absolutePath)
+                "getWallpaperColors" -> result.success(
+                    // Material You palette, from Android 12.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) mapOf(
+                        "background" to getColor(android.R.color.system_neutral1_900),
+                        "surface" to getColor(android.R.color.system_neutral1_800),
+                        "foreground" to getColor(android.R.color.system_neutral1_50),
+                        "primary" to getColor(android.R.color.system_accent1_300),
+                        "secondary" to getColor(android.R.color.system_accent3_300),
+                    ) else null
+                )
                 "getMusicFolders" -> result.success(musicFolders.list())
                 "addMusicFolder" -> addMusicFolder(result)
                 "removeMusicFolder" -> {

@@ -24,6 +24,17 @@ class MusicLibrary {
           .map((levels) => (levels as List<Object?>).cast<double>());
 
   /// The phone's media volume, 0 to 1.
+  /// The phone's Material You colors as ARGB ints, or null before Android 12.
+  static Future<Map<String, int>?> wallpaperColors() async {
+    try {
+      return (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getWallpaperColors',
+      ))?.cast<String, int>();
+    } on MissingPluginException {
+      return null; // iPhone
+    }
+  }
+
   static Future<double> mediaVolume() async =>
       await _channel.invokeMethod<double>('getMediaVolume') ?? 1;
 

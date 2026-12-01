@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'downloads.dart';
 import 'look.dart';
+import 'music_library.dart';
 import 'settings_store.dart';
 
 class AppThemePreset {
@@ -407,10 +408,21 @@ class ThemeController extends ChangeNotifier {
   List<AppThemePreset> downloadedThemes = [];
   List<AppFont> downloadedFonts = [];
 
-  List<AppThemePreset> get allThemes => [...appThemes, ...downloadedThemes];
+  /// Colors from the wallpaper (Android 12+), null elsewhere.
+  AppThemePreset? wallpaperTheme;
+
+  List<AppThemePreset> get allThemes => [
+    ?wallpaperTheme,
+    ...appThemes,
+    ...downloadedThemes,
+  ];
   List<AppFont> get allFonts => [...appFonts, ...downloadedFonts];
 
   Future<void> load() async {
+    // shortcut: read once at start-up; a new wallpaper shows after a restart.
+    if (await MusicLibrary.wallpaperColors() case final colors?) {
+      wallpaperTheme = wallpaperPreset(colors);
+    }
     downloadedThemes = [
       for (final json in await _settings.loadDownloadedThemes())
         AppThemePreset.fromJson(jsonDecode(json) as Map<String, dynamic>),
@@ -523,6 +535,21 @@ class ThemeController extends ChangeNotifier {
   Future<void> _saveFonts() => _settings.saveDownloadedFonts([
     for (final font in downloadedFonts) font.name,
   ]);
+}
+
+/// The "Wallpaper" theme from Android's Material You palette.
+AppThemePreset wallpaperPreset(Map<String, int> colors) {
+  Color color(String key) => Color(colors[key]! | 0xFF000000);
+  return AppThemePreset(
+    id: 'wallpaper',
+    name: 'Wallpaper',
+    brightness: Brightness.dark,
+    background: color('background'),
+    surface: color('surface'),
+    foreground: color('foreground'),
+    primary: color('primary'),
+    secondary: color('secondary'),
+  );
 }
 
 abstract final class NovaTheme {

@@ -58,6 +58,7 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 
 **Look and feel**
 - Built-in themes, including ones inspired by Outer Wilds, Rain World, Hollow Knight and Celeste, and Obel (black, off-white and red), each with a light, dark or system mode.
+- **Wallpaper** theme (Android 12 and newer) takes its colors from your wallpaper, like Material You apps. A new wallpaper shows after the app restarts.
 - More themes can be downloaded in the app from [`themes/catalog.json`](themes/catalog.json).
 - Bundled fonts (Inter, IBM Plex Sans, Space Grotesk, Lora, JetBrains Mono and [Obel Mono](https://typographic.systems/obel-mono), all under the SIL Open Font License), plus any [Google Fonts](https://fonts.google.com) family downloaded in the app.
 - Settings → Font → **Fonts from Typographic Systems** downloads fonts from [typographic.systems](https://typographic.systems), listed in [`fonts/catalog.json`](fonts/catalog.json). Each entry names the font's zip and the regular and bold files inside it, so a new font needs only a catalog entry; downloads are limited to typographic.systems over https.
