@@ -16,6 +16,8 @@ class Song {
     this.size = 0,
     this.folder = '',
     this.path = '',
+    this.start = Duration.zero,
+    this.cueTrack = 0,
   }) : albumArtist = albumArtist ?? artist;
 
   factory Song.fromMap(Map<String, dynamic> map) {
@@ -45,6 +47,8 @@ class Song {
       size: (map['size'] as num?)?.toInt() ?? 0,
       folder: map['folder']?.toString() ?? '',
       path: map['path']?.toString() ?? '',
+      start: Duration(milliseconds: (map['startMs'] as num?)?.toInt() ?? 0),
+      cueTrack: (map['cueTrack'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -79,12 +83,23 @@ class Song {
   /// unknown).
   final String path;
 
+  /// Where this song starts in its file; non-zero for a CUE sheet track,
+  /// which plays [duration] from there.
+  final Duration start;
+
+  /// Track number in the file's CUE sheet, 0 when the file is one song.
+  final int cueTrack;
+
   /// Whether [other] is on the same album as this song.
   bool sameAlbum(Song other) =>
       other.album == album && other.albumArtist == albumArtist;
 
   /// Identifies the song across re-indexing, like [PlayRecord.songKey].
-  String get key => fileName.isNotEmpty ? fileName : id;
+  String get key => cueTrack > 0
+      ? '$fileName#$cueTrack'
+      : fileName.isNotEmpty
+      ? fileName
+      : id;
 
   String get format {
     final dot = fileName.lastIndexOf('.');
@@ -107,8 +122,13 @@ class Song {
 
 /// Identifies a file for tag edits: its path, which survives re-indexing
 /// and, unlike the file name, is never shared by two songs.
-String tagEditKey(Map<String, dynamic> map) =>
-    '${map['path'] ?? ''}'.isNotEmpty ? '${map['path']}' : '${map['uri']}';
+String tagEditKey(Map<String, dynamic> map) {
+  final file = '${map['path'] ?? ''}'.isNotEmpty
+      ? '${map['path']}'
+      : '${map['uri']}';
+  final track = (map['cueTrack'] as num?)?.toInt() ?? 0;
+  return track > 0 ? '$file#$track' : file;
+}
 
 /// First letter of [text] ignoring leading symbols; '#' for digits/symbols.
 String indexLetterOf(String text) {

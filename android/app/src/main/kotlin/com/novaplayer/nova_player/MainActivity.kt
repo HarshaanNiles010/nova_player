@@ -205,6 +205,10 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
                 "getFilesDir" -> result.success(filesDir.absolutePath)
+                "getCueSheets" -> lyricsExecutor.execute {
+                    val sheets = runCatching { lrcFolder.cueSheets() }.getOrDefault(emptyList())
+                    runOnUiThread { result.success(sheets) }
+                }
                 "getWallpaperColors" -> result.success(
                     // Material You palette, from Android 12.
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) mapOf(
@@ -367,15 +371,16 @@ class MainActivity : AudioServiceActivity() {
             @Suppress("DEPRECATION")
             listOf(Environment.getExternalStorageDirectory().absolutePath)
         }
+        // Own thread, alongside the media scan: new .lrc and .cue files show after a rescan.
+        val walk = Thread { lrcFolder.rebuild() }.apply { start() }
         libraryExecutor.execute {
             val done = CountDownLatch(roots.size)
             MediaScannerConnection.scanFile(this, roots.toTypedArray(), null) { _, _ -> done.countDown() }
             // shortcut: give up waiting after 3 minutes; the scan keeps going in the background.
             done.await(3, TimeUnit.MINUTES)
+            walk.join(TimeUnit.MINUTES.toMillis(3))
             runOnUiThread { result.success(null) }
         }
-        // Own thread: the walk takes tens of seconds and must not delay the song reload.
-        Thread { lrcFolder.rebuild() }.start() // new .lrc files show after a rescan
     }
 
     // Android shows its own "Allow Nova Player to move to trash" (or restore)

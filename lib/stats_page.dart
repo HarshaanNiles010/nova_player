@@ -52,7 +52,7 @@ class _StatsPageState extends State<StatsPage> {
   Song? _songFor(PlayRecord record) {
     for (final song in widget.library) {
       if (song.id == record.songId ||
-          (record.fileName.isNotEmpty && song.fileName == record.fileName)) {
+          (record.fileName.isNotEmpty && song.key == record.fileName)) {
         return song;
       }
     }

@@ -87,6 +87,17 @@ class LrcFolder(private val context: Context) {
         return context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
     }
 
+    /** Text of every .cue sheet in this folder; UTF-8, else Windows-1252 as older rippers wrote. */
+    fun cueSheets(): List<String> = indexOrBuild().filterKeys { it.endsWith(".cue") }.values.mapNotNull { uri ->
+        runCatching {
+            val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+            val decoder = Charsets.UTF_8.newDecoder()
+            runCatching { decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString() }
+                .getOrElse { String(bytes, charset("windows-1252")) }
+                .removePrefix("\uFEFF")
+        }.getOrNull()
+    }
+
     /** Every cover in this folder, by lower-case song name without extension. */
     fun covers(): Map<String, Uri> = cachedIndex()
         .filterKeys { it.endsWith(".jpg") }
@@ -202,7 +213,8 @@ class LrcFolder(private val context: Context) {
                         if (cursor.getString(2) == Document.MIME_TYPE_DIR) {
                             pending.add(id)
                         } else if (name.endsWith(".lrc", ignoreCase = true) ||
-                            name.endsWith(".jpg", ignoreCase = true)
+                            name.endsWith(".jpg", ignoreCase = true) ||
+                            name.endsWith(".cue", ignoreCase = true)
                         ) {
                             found.putIfAbsent(
                                 keyOf(name),

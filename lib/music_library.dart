@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'cue.dart';
 import 'lyrics.dart';
 import 'replay_gain.dart';
 import 'settings_store.dart';
@@ -86,8 +87,11 @@ class MusicLibrary {
   /// Title, artist and album fixed in the app, applied over the files' tags.
   static var _tagEdits = <String, Map<String, String>>{};
 
-  static String _tagKeyOf(Song song) =>
-      tagEditKey({'path': song.path, 'uri': song.uri});
+  static String _tagKeyOf(Song song) => tagEditKey({
+    'path': song.path,
+    'uri': song.uri,
+    'cueTrack': song.cueTrack,
+  });
 
   static bool hasEditedTags(Song song) =>
       _tagEdits.containsKey(_tagKeyOf(song));
@@ -109,10 +113,13 @@ class MusicLibrary {
     await _loadCovers();
     _tagEdits = await SettingsStore().loadTagEdits();
     final result = await _channel.invokeMethod<List<dynamic>>('getSongs') ?? [];
-    final maps = result.map((item) {
-      final map = Map<String, dynamic>.from(item as Map);
-      return {...map, ...?_tagEdits[tagEditKey(map)]};
-    }).toList();
+    final sheets = await _channel
+        .invokeListMethod<String>('getCueSheets')
+        .catchError((Object _) => null);
+    final maps = splitByCue(
+      [for (final item in result) Map<String, dynamic>.from(item as Map)],
+      [for (final text in sheets ?? const <String>[]) ?parseCue(text)],
+    ).map((map) => {...map, ...?_tagEdits[tagEditKey(map)]}).toList();
     return borrowArtistGenres(maps).map(Song.fromMap).toList(growable: false);
   }
 

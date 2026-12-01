@@ -515,19 +515,23 @@ class PlayerController extends ChangeNotifier {
   AudioSource _source(Song song) {
     final android = defaultTargetPlatform == TargetPlatform.android;
     final cover = android ? MusicLibrary.coverUri(song) : null;
-    return AudioSource.uri(
-      song.uri,
-      tag: MediaItem(
-        id: song.id,
-        title: song.title,
-        artist: song.artist,
-        album: song.album,
-        duration: song.duration,
-        // A saved cover, else the song's own art through MediaStore.
-        artUri: cover ?? (android ? song.uri : null),
-        // A string: audio_service reads this key with getString.
-        extras: cover == null && android ? {'loadThumbnailUri': 'true'} : null,
-      ),
+    final item = MediaItem(
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+      album: song.album,
+      duration: song.duration,
+      // A saved cover, else the song's own art through MediaStore.
+      artUri: cover ?? (android ? song.uri : null),
+      // A string: audio_service reads this key with getString.
+      extras: cover == null && android ? {'loadThumbnailUri': 'true'} : null,
+    );
+    if (song.cueTrack == 0) return AudioSource.uri(song.uri, tag: item);
+    return ClippingAudioSource(
+      child: AudioSource.uri(song.uri),
+      start: song.start,
+      end: song.start + song.duration,
+      tag: item,
     );
   }
 

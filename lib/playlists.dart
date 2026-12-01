@@ -11,7 +11,7 @@ import 'song.dart';
 class PlaylistEntry {
   const PlaylistEntry(this.id, this.fileName);
 
-  factory PlaylistEntry.of(Song song) => PlaylistEntry(song.id, song.fileName);
+  factory PlaylistEntry.of(Song song) => PlaylistEntry(song.id, song.key);
 
   /// Accepts the old format (a bare id string) and the current {id, file} map.
   factory PlaylistEntry.fromJson(Object? json) => switch (json) {
@@ -29,7 +29,7 @@ class PlaylistEntry {
   Map<String, String> toJson() => {'id': id, 'file': fileName};
 
   bool matches(Song song) =>
-      song.id == id || (fileName.isNotEmpty && song.fileName == fileName);
+      song.id == id || (fileName.isNotEmpty && song.key == fileName);
 }
 
 /// Playlists as name -> entries, saved in shared preferences.

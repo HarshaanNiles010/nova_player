@@ -9,6 +9,7 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 **Library**
 - Finds every song Android has indexed, plus extra folders you add (for example folders with a `.nomedia` file).
 - Search by title, artist or album (words in any order, ignoring case and accents, so "gulu shels" finds "Return To Gulu" by *shels), group by artist, artist then album, album, genre, year or format, sort by title, artist, album, recently added, longest or most played, and fast-scroll long lists. Settings → Look & feel → Search bar keeps search within reach while you scroll: a banner fixed at the top, a compact floating bar, or scrolling away with the list. The list keeps your place when you come back from another page; if the song changed on Now Playing, it moves to the new one.
+- Whole-album files with a CUE sheet (`Album.flac` plus `Album.cue`) show as separate tracks, with the sheet's titles and performers. Each track has its own plays, rating and playlist entries. Put the `.cue` files inside the lyrics folder (Settings → Lyrics folder), since Android does not let apps read them elsewhere, then run **Rescan library**.
 - Browse by folder.
 - Swipe a song left or right to add it to the queue.
 - The song that is playing stands out in every list: a tinted row, a bold title and a playing mark on its cover (or before its title in the text-only list).

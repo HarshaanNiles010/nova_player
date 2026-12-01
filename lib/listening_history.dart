@@ -26,7 +26,7 @@ class PlayRecord {
       PlayRecord(
         start: start,
         songId: song.id,
-        fileName: song.fileName,
+        fileName: song.key, // CUE tracks of one file stay apart
         title: song.title,
         artist: song.artist,
         album: song.album,
