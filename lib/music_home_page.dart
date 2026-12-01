@@ -714,6 +714,7 @@ class _MusicHomePageState extends State<MusicHomePage>
                 children: [
                   _FastScroller(
                     controller: _scrollController,
+                    bottomInset: _floatingMini ? _floatingMiniInset : 0,
                     labelAt: (fraction) {
                       final rows = _rows;
                       if (rows.isEmpty) return null;
@@ -943,9 +944,14 @@ class _FastScroller extends StatefulWidget {
     required this.controller,
     required this.labelAt,
     required this.child,
+    this.bottomInset = 0,
   });
 
   final ScrollController controller;
+
+  /// Space at the bottom covered by the floating mini player; the bar
+  /// stops above it so the thumb stays reachable.
+  final double bottomInset;
   final String? Function(double fraction) labelAt;
   final Widget child;
 
@@ -971,7 +977,8 @@ class _FastScrollerState extends State<_FastScroller> {
     final colors = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final travel = constraints.maxHeight - _thumbHeight;
+        final travel =
+            constraints.maxHeight - widget.bottomInset - _thumbHeight;
         return Stack(
           children: [
             widget.child,
@@ -995,7 +1002,7 @@ class _FastScrollerState extends State<_FastScroller> {
                     children: [
                       Positioned(
                         top: 0,
-                        bottom: 0,
+                        bottom: widget.bottomInset,
                         right: _barInset + 2,
                         width: 2,
                         child: IgnorePointer(
@@ -1038,7 +1045,7 @@ class _FastScrollerState extends State<_FastScroller> {
                         Positioned(
                           top: (top + _thumbHeight / 2 - 32).clamp(
                             0.0,
-                            constraints.maxHeight - 64,
+                            constraints.maxHeight - widget.bottomInset - 64,
                           ),
                           right: _touchWidth + 8,
                           height: 64,
