@@ -46,4 +46,16 @@ void main() {
       -1,
     );
   });
+
+  test('timed lines round-trip through LRC, untimed ones are dropped', () {
+    final lrc = toLrc(const [
+      LyricLine(Duration(minutes: 1, milliseconds: 5250), 'One'),
+      LyricLine(null, 'Not timed'),
+      LyricLine(Duration(milliseconds: 500), 'Two'),
+    ]);
+    expect(lrc, '[01:05.25]One\n[00:00.50]Two');
+    expect(isSyncedLyrics(lrc), isTrue);
+    expect(isSyncedLyrics('plain words'), isFalse);
+    expect([for (final l in parseLyrics(lrc)) l.text], ['Two', 'One']);
+  });
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'lyrics.dart';
 import 'replay_gain.dart';
 import 'settings_store.dart';
 import 'song.dart';
@@ -205,9 +206,12 @@ class MusicLibrary {
         'fileName': song.fileName,
       })
       .catchError((Object _) => null)
-      .then(
-        (found) async => found ?? await _readAppLyrics('${_base(song)}.lrc'),
-      );
+      .then((found) async {
+        if (found != null && isSyncedLyrics(found)) return found;
+        final saved = await _readAppLyrics('${_base(song)}.lrc');
+        // A synced copy saved in the app beats unsynced tags.
+        return saved != null && isSyncedLyrics(saved) ? saved : found ?? saved;
+      });
 
   /// Saves downloaded lyrics as "Song.lrc" for "Song.flac"; see [_store].
   Future<void> saveDownloadedLyrics(Song song, String lyrics) async {

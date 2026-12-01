@@ -464,10 +464,17 @@ class MainActivity : AudioServiceActivity() {
             } catch (_: Exception) {
                 null
             }
-            val lyrics = embedded?.takeIf { it.isNotBlank() } ?: try {
+            val lrc = try {
                 fileName?.let(lrcFolder::lyricsFor)
             } catch (_: Exception) {
                 null
+            }
+            // A synced .lrc (e.g. one the user timed) beats unsynced tags.
+            val synced = Regex("""\[\d+:\d""")
+            val lyrics = when {
+                embedded.isNullOrBlank() -> lrc
+                lrc != null && synced.containsMatchIn(lrc) && !synced.containsMatchIn(embedded) -> lrc
+                else -> embedded
             }
             runOnUiThread { result.success(lyrics) }
         }

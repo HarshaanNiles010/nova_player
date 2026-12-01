@@ -8,6 +8,18 @@ class LyricLine {
 
 final _timestamp = RegExp(r'\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]');
 
+/// Whether [raw] has at least one LRC timestamp.
+bool isSyncedLyrics(String raw) => _timestamp.hasMatch(raw);
+
+/// [lines] as LRC, each "[mm:ss.xx]text"; lines without a time are left out.
+String toLrc(List<LyricLine> lines) => [
+  for (final line in lines)
+    if (line.time case final time?)
+      '[${time.inMinutes.toString().padLeft(2, '0')}:'
+          '${(time.inMilliseconds % 60000 / 1000).toStringAsFixed(2).padLeft(5, '0')}]'
+          '${line.text}',
+].join('\n');
+
 /// Parses LRC ("[mm:ss.xx]text"); text without timestamps becomes plain lines.
 /// Metadata tags like [ar:...] are dropped.
 List<LyricLine> parseLyrics(String raw) {

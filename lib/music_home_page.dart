@@ -18,6 +18,7 @@ import 'equalizer_page.dart';
 import 'group_by.dart';
 import 'listening_history.dart';
 import 'lyrics.dart';
+import 'lyrics_editor_page.dart';
 import 'lyrics_translation.dart';
 import 'm3u.dart';
 import 'music_library.dart';
@@ -2628,6 +2629,20 @@ class _LyricsPanelState extends State<_LyricsPanel> {
     }
   }
 
+  Future<void> _edit(List<LyricLine> lines) async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LyricsEditorPage(
+          song: widget.song,
+          controller: widget.controller,
+          lines: lines,
+        ),
+      ),
+    );
+    if (saved == true && mounted) setState(_load);
+  }
+
   /// Looks the song up on the lyrics sites and shows what it finds.
   Future<void> _download() async {
     final song = widget.song;
@@ -2737,6 +2752,11 @@ class _LyricsPanelState extends State<_LyricsPanel> {
                       )
                     : const Icon(Icons.download_rounded, size: 18),
                 label: const Text('Download lyrics'),
+              ),
+              IconButton(
+                tooltip: 'Write lyrics',
+                onPressed: () => _edit(lines),
+                icon: const Icon(Icons.edit_note_rounded),
               ),
             ],
           );
@@ -2854,6 +2874,11 @@ class _LyricsPanelState extends State<_LyricsPanel> {
                           label: const Text('Share'),
                         ),
                       ],
+                      TextButton.icon(
+                        onPressed: () => _edit(lines),
+                        icon: const Icon(Icons.edit_note_rounded, size: 18),
+                        label: Text(synced ? 'Edit' : 'Edit and time'),
+                      ),
                     ],
                   ),
                 const SizedBox(height: 16),
