@@ -22,6 +22,7 @@ import 'lyrics_translation.dart';
 import 'm3u.dart';
 import 'music_library.dart';
 import 'player_controller.dart';
+import 'ratings.dart';
 import 'playlists.dart';
 import 'queue_mode.dart';
 import 'replay_gain.dart';
@@ -1817,7 +1818,8 @@ class NowPlayingPage extends StatelessWidget {
         song: song,
         alignment: centered ? Alignment.center : Alignment.centerLeft,
       ),
-      SizedBox(height: wide ? 8 : 18),
+      _RatingStars(song: song, centered: centered),
+      SizedBox(height: wide ? 0 : 8),
       _WaveformSeekBar(
         controller: controller,
         song: song,
@@ -3912,6 +3914,44 @@ class _SongCollectionPageState extends State<SongCollectionPage>
       ),
     );
   }
+}
+
+/// Five stars rating the song; tapping its current rating clears it.
+class _RatingStars extends StatelessWidget {
+  const _RatingStars({required this.song, required this.centered});
+
+  final Song song;
+  final bool centered;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Ratings.instance,
+    builder: (context, _) {
+      final stars = Ratings.instance.of(song);
+      final color = Theme.of(context).colorScheme.primary;
+      return Row(
+        mainAxisAlignment: centered
+            ? MainAxisAlignment.center
+            : MainAxisAlignment.start,
+        children: [
+          for (var n = 1; n <= 5; n++)
+            IconButton(
+              tooltip: n == stars ? 'Clear rating' : 'Rate $n of 5',
+              visualDensity: VisualDensity.compact,
+              iconSize: 22,
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                Ratings.instance.rate(song, n == stars ? 0 : n);
+              },
+              icon: Icon(
+                n <= stars ? Icons.star_rounded : Icons.star_outline_rounded,
+                color: n <= stars ? color : _fg(context, 0.4),
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }
 
 /// Heart that adds or removes the song from the Favourites playlist.

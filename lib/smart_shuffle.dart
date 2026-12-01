@@ -3,13 +3,15 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import 'listening_history.dart';
+import 'ratings.dart';
 import 'smart_playlists.dart';
 import 'song.dart';
 
 enum SmartShuffleRule {
   liked(
     'Favour songs you like',
-    'Songs you finish come sooner, songs you skip come later.',
+    'Songs you finish or rate highly come sooner, songs you skip or rate '
+        'low come later.',
   ),
   recent(
     'Hold back recent songs',
@@ -56,9 +58,12 @@ List<Song> smartShuffled(
   const recentHalfLifeDays = 3.0;
   final rng = random ?? math.Random();
   final today = now ?? DateTime.now();
-  final draw = rules.contains(SmartShuffleRule.liked)
+  final liked = rules.contains(SmartShuffleRule.liked)
       ? likeSampler(history, rng, now: today)
-      : (Song _) => rng.nextDouble();
+      : null;
+  double draw(Song song) => liked == null
+      ? rng.nextDouble()
+      : liked(song) * ratingWeight(Ratings.instance.of(song));
   final lastPlayed = <String, DateTime>{};
   if (rules.contains(SmartShuffleRule.recent)) {
     for (final r in history) {

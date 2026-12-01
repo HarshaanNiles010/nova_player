@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nova_player/listening_history.dart';
+import 'package:nova_player/ratings.dart';
 import 'package:nova_player/rule_playlists.dart';
 import 'package:nova_player/song.dart';
 
@@ -36,6 +38,28 @@ PlayRecord rec(String file, int seconds) => PlayRecord(
 List<String> names(List<Song> songs) => [for (final s in songs) s.fileName];
 
 void main() {
+  test('rating rule counts unrated songs as 0 stars', () {
+    SharedPreferences.setMockInitialValues({});
+    Ratings.instance.restore({'good.mp3': 5, 'meh.mp3': 2});
+    final songs = [song('good.mp3'), song('meh.mp3'), song('new.mp3')];
+    List<String> rated(RuleOp op, String value) => names(
+      applyRules(
+        RulePlaylist(
+          name: 'r',
+          rules: [Rule(RuleField.rating, op, value)],
+          sort: RuleSort.newest,
+        ),
+        songs,
+        const [],
+        math.Random(1),
+      ),
+    );
+    expect(rated(RuleOp.atLeast, '4'), ['good.mp3']);
+    expect(rated(RuleOp.atMost, '0'), ['new.mp3']);
+    expect(ratingWeight(0), 1);
+    expect(ratingWeight(5), greaterThan(ratingWeight(1)));
+  });
+
   final now = DateTime(2026, 10, 16);
   final library = [
     song(

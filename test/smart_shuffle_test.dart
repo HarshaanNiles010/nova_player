@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nova_player/listening_history.dart';
 import 'package:nova_player/smart_shuffle.dart';
 import 'package:nova_player/song.dart';
@@ -55,6 +56,9 @@ double place(
 }
 
 void main() {
+  // Smart shuffle reads star ratings, which load from preferences.
+  SharedPreferences.setMockInitialValues({});
+
   final songs = [for (var i = 0; i < 20; i++) song('s$i', artist: 'a$i')];
 
   test('plays every song once, starting with the picked one', () {

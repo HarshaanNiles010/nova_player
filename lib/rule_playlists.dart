@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'listening_history.dart';
 import 'listening_stats.dart';
+import 'ratings.dart';
 import 'smart_playlists.dart';
 import 'song.dart';
 
@@ -20,7 +21,8 @@ enum RuleField {
   plays('Plays', number: true),
   skips('Skips', number: true),
   addedDays('Added (days ago)', number: true),
-  playedDays('Last played (days ago)', number: true);
+  playedDays('Last played (days ago)', number: true),
+  rating('Rating (stars, 0 = unrated)', number: true);
 
   const RuleField(this.label, {this.number = false});
 
@@ -140,6 +142,7 @@ List<Song> applyRules(
     RuleField.year => int.tryParse(song.year),
     RuleField.plays => plays[song.key] ?? 0,
     RuleField.skips => skips[song.key] ?? 0,
+    RuleField.rating => Ratings.instance.of(song),
     RuleField.addedDays =>
       song.dateAdded == 0
           ? null

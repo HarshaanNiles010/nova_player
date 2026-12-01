@@ -48,6 +48,7 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 - Make a playlist from what you've played: My Playlists → From history (or Make a playlist from these on the Recently played tab). Pick today, 7 days, 30 days, a year or all time, untick anything you don't want, and name it. Skipped songs are left out.
 - Export a playlist as `.m3u`, or import one from another player (songs are matched by file name).
 - A heart on Now Playing adds the song to Favourites.
+- Rate songs 1 to 5 stars under the title on Now Playing (tap the same star again to clear). Smart shuffle plays higher-rated songs sooner, and smart playlist rules can use **Rating** (unrated counts as 0).
 - Smart playlists:
   - the last 50 songs played
   - the 50 newest songs
