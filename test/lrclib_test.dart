@@ -2,6 +2,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nova_player/downloads.dart';
 
 void main() {
+  test('lyrics.ovh drops its French heading and empty answers', () {
+    expect(
+      lyricsOvhLyrics({
+        'lyrics':
+            'Paroles de la chanson Yellow par Coldplay\r\nLook at the stars',
+      }),
+      'Look at the stars',
+    );
+    expect(lyricsOvhLyrics({'lyrics': '  '}), isNull);
+    expect(lyricsOvhLyrics({'error': 'No lyrics found'}), isNull);
+  });
+
   test('synced lyrics win over plain, empty ones are skipped', () {
     expect(
       lrclibLyrics({'syncedLyrics': '[00:01.00]Hi', 'plainLyrics': 'Hi'}),

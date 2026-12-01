@@ -250,9 +250,26 @@ Future<void> deleteFontFiles(String name) async {
   }
 }
 
-/// Lyrics for [song] from LRCLIB (lrclib.net), synced when it has them;
-/// null when it has none. Throws when LRCLIB cannot be reached.
+/// Lyrics for [song] from the first open-source source that has them:
+/// LRCLIB, then lyrics-api (synced), then lyrics.ovh (plain). Null when none
+/// has them. Throws when no source with an answer could be reached.
 Future<String?> fetchLyrics(Song song) async {
+  Object? unreachable;
+  for (final source in [_lrclib, _lyricsApi, _lyricsOvh]) {
+    try {
+      if (await source(song) case final lyrics?) return lyrics;
+    } on HttpException {
+      // Reached, but it has no lyrics for this song.
+    } catch (error) {
+      unreachable = error;
+    }
+  }
+  if (unreachable != null) throw unreachable;
+  return null;
+}
+
+/// LRCLIB (lrclib.net), synced when it has them.
+Future<String?> _lrclib(Song song) async {
   final seconds = song.duration.inSeconds;
   try {
     final exact = await _get(
@@ -274,6 +291,46 @@ Future<String?> fetchLyrics(Song song) async {
     }),
   );
   return closestLrclibLyrics(jsonDecode(utf8.decode(found)), seconds);
+}
+
+/// lyrics-api (github.com/lujjjh/lyrics-api), synced LRC as plain text.
+Future<String?> _lyricsApi(Song song) async {
+  // Without the artist, a title alone matches too many other songs.
+  if (song.artist == 'Unknown artist') return null;
+  final text = utf8.decode(
+    await _get(
+      Uri.https('lyrics-api.lujjjh.com', '/', {
+        'name': song.title,
+        'artist': song.artist,
+      }),
+    ),
+  );
+  return text.trim().isEmpty ? null : text;
+}
+
+/// lyrics.ovh (github.com/NTag/lyrics.ovh), plain lyrics only.
+Future<String?> _lyricsOvh(Song song) async {
+  if (song.artist == 'Unknown artist') return null;
+  final found = await _get(
+    Uri(
+      scheme: 'https',
+      host: 'api.lyrics.ovh',
+      pathSegments: ['v1', song.artist, song.title],
+    ),
+  );
+  return lyricsOvhLyrics(jsonDecode(utf8.decode(found)));
+}
+
+/// The lyrics in a lyrics.ovh answer, without the French heading it
+/// sometimes puts first.
+String? lyricsOvhLyrics(Object? json) {
+  if (json case {'lyrics': final String text}) {
+    final lyrics = text
+        .replaceFirst(RegExp(r'^Paroles de la chanson .*\r?\n'), '')
+        .trim();
+    return lyrics.isEmpty ? null : lyrics;
+  }
+  return null;
 }
 
 /// An album on MusicBrainz whose cover may be the one for a song.

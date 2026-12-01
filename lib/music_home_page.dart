@@ -2619,7 +2619,7 @@ class _LyricsPanelState extends State<_LyricsPanel> {
     }
   }
 
-  /// Looks the song up on LRCLIB and shows what it finds.
+  /// Looks the song up on the lyrics sites and shows what it finds.
   Future<void> _download() async {
     final song = widget.song;
     setState(() => _downloading = true);
@@ -2627,12 +2627,12 @@ class _LyricsPanelState extends State<_LyricsPanel> {
     try {
       final lyrics = await fetchLyrics(song);
       if (lyrics == null) {
-        message = 'LRCLIB has no lyrics for this song.';
+        message = 'No lyrics found for this song.';
       } else {
         await MusicLibrary().saveDownloadedLyrics(song, lyrics);
       }
     } catch (_) {
-      message = 'Could not reach LRCLIB. Check your connection.';
+      message = 'Could not reach the lyrics sites. Check your connection.';
     }
     if (!mounted) return;
     setState(() {
