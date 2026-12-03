@@ -62,6 +62,8 @@ class PlayerController extends ChangeNotifier {
       : null;
   late final AudioPlayer player = AudioPlayer(
     audioPipeline: AudioPipeline(androidAudioEffects: [?equalizer, ?_boost]),
+    // A missing or broken file must not end the playlist.
+    maxSkipsOnError: 3,
   );
 
   LevellingMode _levelling = LevellingMode.off;
@@ -337,7 +339,8 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> addToQueue(Song song) async {
     if (currentSong == null) {
-      await playAt(songs.indexOf(song));
+      final at = songs.indexWhere((other) => other.id == song.id);
+      await (at < 0 ? playAt(0, order: [song]) : playAt(at));
       return;
     }
     if (_queueStart == null) {
@@ -643,15 +646,28 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  Future<void> next() async {
-    if (player.hasNext) await player.seekToNext();
+  /// Skips to another song even on Repeat One, where the player's own next
+  /// and previous only restart the current one.
+  Future<void> _skip(int by) async {
+    if (player.loopMode != LoopMode.one) {
+      if (by > 0 ? player.hasNext : player.hasPrevious) {
+        await (by > 0 ? player.seekToNext() : player.seekToPrevious());
+      }
+      return;
+    }
+    final index = (player.currentIndex ?? 0) + by;
+    if (index >= 0 && index < _activeSequence.length) {
+      await player.seek(Duration.zero, index: index);
+    }
   }
+
+  Future<void> next() => _skip(1);
 
   Future<void> previous() async {
     if (player.position > const Duration(seconds: 3)) {
       await player.seek(Duration.zero);
-    } else if (player.hasPrevious) {
-      await player.seekToPrevious();
+    } else {
+      await _skip(-1);
     }
   }
 
