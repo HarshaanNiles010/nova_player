@@ -530,12 +530,13 @@ class MainActivity : AudioServiceActivity() {
             } catch (_: Exception) {
                 null
             }
-            // A synced .lrc (e.g. one the user timed) beats unsynced tags.
+            // The .lrc (e.g. one edited in Nova) beats the tags, unless only the tags are synced.
             val synced = Regex("""\[\d+:\d""")
             val lyrics = when {
                 embedded.isNullOrBlank() -> lrc
-                lrc != null && synced.containsMatchIn(lrc) && !synced.containsMatchIn(embedded) -> lrc
-                else -> embedded
+                lrc.isNullOrBlank() -> embedded
+                synced.containsMatchIn(embedded) && !synced.containsMatchIn(lrc) -> embedded
+                else -> lrc
             }
             runOnUiThread { result.success(lyrics) }
         }

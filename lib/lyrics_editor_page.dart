@@ -27,9 +27,10 @@ class LyricsEditorPage extends StatefulWidget {
 }
 
 class _LyricsEditorPageState extends State<LyricsEditorPage> {
-  late final _text = TextEditingController(
-    text: widget.lines.map((line) => line.text).join('\n'),
-  );
+  late final _text = TextEditingController(text: editableLyrics(widget.lines));
+
+  /// The lyrics were synced, so their text shows with its times.
+  late final _wasSynced = widget.lines.any((line) => line.time != null);
 
   /// The lines being timed; null while editing the text.
   List<String>? _syncing;
@@ -38,8 +39,8 @@ class _LyricsEditorPageState extends State<LyricsEditorPage> {
   bool _saving = false;
 
   List<String> get _typedLines => [
-    for (final line in _text.text.split('\n'))
-      if (line.trim().isNotEmpty) line.trim(),
+    for (final line in parseLyrics(_text.text))
+      if (line.text.isNotEmpty) line.text,
   ];
 
   bool get _isCurrentSong =>
@@ -91,7 +92,7 @@ class _LyricsEditorPageState extends State<LyricsEditorPage> {
   Future<void> _save() async {
     final lines = _syncing;
     final text = lines == null || _times.isEmpty
-        ? _typedLines.join('\n')
+        ? _text.text.trim()
         : toLrc([
             for (var i = 0; i < lines.length; i++)
               LyricLine(i < _times.length ? _times[i] : null, lines[i]),
@@ -152,6 +153,14 @@ class _LyricsEditorPageState extends State<LyricsEditorPage> {
                         ),
                       ),
                     ),
+                    if (_wasSynced)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 12),
+                        child: Text(
+                          'Keep the [time] before each line. A line without '
+                          'one is not shown.',
+                        ),
+                      ),
                     const SizedBox(height: 12),
                     ListenableBuilder(
                       listenable: _text,

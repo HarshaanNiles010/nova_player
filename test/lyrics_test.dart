@@ -2,6 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nova_player/lyrics.dart';
 
 void main() {
+  test('editing synced lyrics keeps their times, plain ones stay plain', () {
+    const synced = '[00:05.00]one\n[01:02.50]two';
+    expect(editableLyrics(parseLyrics(synced)), synced);
+    expect(editableLyrics(parseLyrics('one\ntwo')), 'one\ntwo');
+  });
+
   test('parses LRC timestamps, drops tags, sorts repeated stamps', () {
     final lines = parseLyrics(
       '[ti:Spore]\n[ar:Ramona Falls]\n\n'

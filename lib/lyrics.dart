@@ -20,6 +20,12 @@ String toLrc(List<LyricLine> lines) => [
           '${line.text}',
 ].join('\n');
 
+/// [lines] as text to edit: LRC when synced, so saving keeps the times.
+String editableLyrics(List<LyricLine> lines) =>
+    lines.any((line) => line.time != null)
+    ? toLrc(lines)
+    : lines.map((line) => line.text).join('\n');
+
 /// Parses LRC ("[mm:ss.xx]text"); text without timestamps becomes plain lines.
 /// Metadata tags like [ar:...] are dropped.
 List<LyricLine> parseLyrics(String raw) {
