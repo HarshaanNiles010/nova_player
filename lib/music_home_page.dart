@@ -1398,6 +1398,64 @@ class SongTile extends StatelessWidget {
   }
 }
 
+/// An album, artist, folder or playlist as a row sized like [SongTile].
+class _CollectionTile extends StatelessWidget {
+  const _CollectionTile({
+    required this.song,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.trailing,
+  });
+
+  /// Whose artwork to show; null when the collection is empty.
+  final Song? song;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = lookOptions.value.listLayout;
+    final small = layout == ListLayout.compact || layout == ListLayout.textOnly;
+    final artSize = layout == ListLayout.compact ? 36.0 : 44.0;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: Theme.of(context).colorScheme.outlineVariant
+                .withValues(alpha: 0.5),
+          ),
+        ),
+      ),
+      child: ListTile(
+        onTap: onTap,
+        minTileHeight: small ? 56 : 72,
+        dense: small,
+        // Keeps long names clear of the scroll bar.
+        contentPadding: const EdgeInsets.only(left: 8, right: 16),
+        leading: layout == ListLayout.textOnly
+            ? null
+            : song == null
+            ? SizedBox.square(
+                dimension: artSize,
+                child: const Icon(Icons.queue_music_rounded),
+              )
+            : NovaArtwork(song: song!, size: artSize),
+        title: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w500),
+        ),
+        subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: trailing,
+      ),
+    );
+  }
+}
+
 /// Artwork [child] cut to [shape]; square art keeps its thin outline.
 Widget _shaped(ArtShape shape, double size, ColorScheme colors, Widget child) {
   final box = Container(
@@ -3753,7 +3811,6 @@ class _GroupedLibraryPageState extends State<_GroupedLibraryPage> {
   Widget build(BuildContext context) {
     final _GroupedLibraryPage(:title, :groups, :player, :detail, :name) =
         widget;
-    // Follows the main page: text only lists names, compact fits three across.
     final layout = lookOptions.value.listLayout;
     // Album keys hold the album artist too, so either name finds an album.
     final entries = [
@@ -3800,37 +3857,30 @@ class _GroupedLibraryPageState extends State<_GroupedLibraryPage> {
                           labelAt: (fraction) => indexLetterOf(
                             label((fraction * (entries.length - 1)).round()),
                           ),
-                          child: layout == ListLayout.textOnly
+                          child: layout != ListLayout.grid
                               ? ListView.builder(
                                   controller: _scrollController,
                                   // Fixed row height, so fast-scroll jumps skip the rows between.
-                                  prototypeItem: const ListTile(
-                                    title: Text('', maxLines: 1),
-                                    subtitle: Text('', maxLines: 1),
+                                  prototypeItem: _CollectionTile(
+                                    song: entries.first.value.first,
+                                    title: '',
+                                    subtitle: '',
+                                    onTap: () {},
                                   ),
                                   padding: const EdgeInsets.fromLTRB(
+                                    12,
                                     8,
-                                    8,
-                                    8,
+                                    12,
                                     32,
                                   ),
                                   itemCount: entries.length,
-                                  itemBuilder: (context, index) {
-                                    final tracks = entries[index].value;
-                                    return ListTile(
-                                      title: Text(
-                                        label(index),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                  itemBuilder: (context, index) =>
+                                      _CollectionTile(
+                                        song: entries[index].value.first,
+                                        title: label(index),
+                                        subtitle: detail(entries[index].value),
+                                        onTap: () => open(context, index),
                                       ),
-                                      subtitle: Text(
-                                        detail(tracks),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      onTap: () => open(context, index),
-                                    );
-                                  },
                                 )
                               : GridView.builder(
                                   controller: _scrollController,
@@ -3842,17 +3892,11 @@ class _GroupedLibraryPageState extends State<_GroupedLibraryPage> {
                                   ),
                                   itemCount: entries.length,
                                   gridDelegate:
-                                      SliverGridDelegateWithFixedCrossAxisCount(
-                                        crossAxisCount:
-                                            layout == ListLayout.compact
-                                            ? 3
-                                            : 2,
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount: 2,
                                         mainAxisSpacing: 24,
                                         crossAxisSpacing: 18,
-                                        childAspectRatio:
-                                            layout == ListLayout.compact
-                                            ? 0.7
-                                            : 0.76,
+                                        childAspectRatio: 0.76,
                                       ),
                                   itemBuilder: (context, index) {
                                     final tracks = entries[index].value;
@@ -4287,19 +4331,17 @@ class PlaylistsPage extends StatelessWidget {
           }
           return ListView(
             // Clears the From history button.
-            padding: const EdgeInsets.fromLTRB(0, 8, 0, 88),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
             children: [
               for (final (name, songs) in [
                 for (final name in names)
                   (name, store.songsOf(name, player.library)),
               ])
-                ListTile(
-                  leading: songs.isEmpty
-                      ? const Icon(Icons.queue_music_rounded)
-                      : NovaArtwork(song: songs.first, size: 48),
-                  title: Text(name),
+                _CollectionTile(
+                  song: songs.firstOrNull,
+                  title: name,
                   // Counts songs still on the phone, not every saved entry.
-                  subtitle: Text(_trackCount(songs.length)),
+                  subtitle: _trackCount(songs.length),
                   trailing: IconButton(
                     tooltip: 'Delete playlist',
                     onPressed: () => _confirmDelete(context, name),
