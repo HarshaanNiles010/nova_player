@@ -211,6 +211,18 @@ void main() {
     ]);
   });
 
+  test('title order ignores case and keeps ties in place', () {
+    Song titled(String title, String id) =>
+        Song.fromMap({'id': id, 'title': title, 'uri': 'content://$id'});
+    final sorted = inTitleOrder([
+      titled('b', '1'),
+      titled('C', '2'),
+      titled('A', '3'),
+      titled('B', '4'),
+    ]);
+    expect([for (final song in sorted) song.id], ['3', '1', '4', '2']);
+  });
+
   group('search', () {
     final song = Song(
       id: '1',

@@ -229,14 +229,16 @@ class _MusicHomePageState extends State<MusicHomePage>
     _hidden = await _settings.loadHidden();
     unawaited(restoreEqualizer(_player.equalizer));
     await _loadLibrary();
-    await _restoreSession();
   }
+
+  bool _sessionRestored = false;
 
   /// Brings back the queue, shuffle and the paused song from the last
   /// session, then keeps them saved.
   Future<void> _restoreSession() async {
     // Without a library nothing can be matched, and saving would wipe it.
-    if (_songs.isEmpty) return;
+    if (_songs.isEmpty || _sessionRestored) return;
+    _sessionRestored = true;
     final byId = {for (final song in _allSongs) song.id: song};
     _player.shuffleEnabled = await _settings.loadShuffle();
     _player.restoreQueue([
@@ -250,13 +252,17 @@ class _MusicHomePageState extends State<MusicHomePage>
       final order = isAudiobook(song)
           ? booksIn(_allSongs)[bookOf(song)]!
           : _playOrder;
+      final at = order.indexOf(song);
       try {
-        await _player.playAt(
-          order.indexOf(song),
-          order: order,
-          position: position,
-          autoplay: false,
-        );
+        // Since hidden as a duplicate: it has no place in the list.
+        if (at >= 0) {
+          await _player.playAt(
+            at,
+            order: order,
+            position: position,
+            autoplay: false,
+          );
+        }
       } catch (_) {
         // The file may be gone or unreadable; start fresh instead.
       }
@@ -324,17 +330,23 @@ class _MusicHomePageState extends State<MusicHomePage>
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+    // Here, so it also happens when the first load failed and was retried.
+    await _restoreSession();
   }
+
+  /// What [_hidden] holds for [song]; CUE tracks share their file's URI.
+  static String _hideKey(Song song) =>
+      song.cueTrack > 0 ? '${song.uri}#${song.cueTrack}' : '${song.uri}';
 
   /// The music library: hidden duplicates and audiobooks left out.
   List<Song> _shownSongs() => [
     for (final song in _allSongs)
-      if (!_hidden.contains(song.uri.toString()) && !isAudiobook(song)) song,
+      if (!_hidden.contains(_hideKey(song)) && !isAudiobook(song)) song,
   ];
 
   Future<void> _setHidden(List<Song> copies, bool hidden) async {
-    final uris = copies.map((song) => song.uri.toString());
-    hidden ? _hidden.addAll(uris) : _hidden.removeAll(uris);
+    final keys = copies.map(_hideKey);
+    hidden ? _hidden.addAll(keys) : _hidden.removeAll(keys);
     await _settings.saveHidden(_hidden);
     await _showSongs();
   }
@@ -354,7 +366,7 @@ class _MusicHomePageState extends State<MusicHomePage>
       MaterialPageRoute<void>(
         builder: (_) => DuplicatesPage(
           groups: findDuplicates(_allSongs),
-          isHidden: (song) => _hidden.contains(song.uri.toString()),
+          isHidden: (song) => _hidden.contains(_hideKey(song)),
           onHide: _setHidden,
         ),
       ),
@@ -758,9 +770,11 @@ class _MusicHomePageState extends State<MusicHomePage>
                               child: SizedBox(height: _floatingInset),
                             ),
                           ..._buildLibrarySlivers(),
-                          const SliverToBoxAdapter(
-                            child: SizedBox(height: 112),
-                          ),
+                          // Not under a message, which would then scroll.
+                          if (_error == null && _visibleSongs.isNotEmpty)
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 112),
+                            ),
                         ],
                       ),
                     ),
@@ -2989,7 +3003,7 @@ class _LyricsPanelState extends State<_LyricsPanel> {
                               ? FontWeight.w700
                               : FontWeight.w400,
                           color: !synced || i == active
-                              ? Colors.white
+                              ? _fg(context)
                               : i < active
                               ? _fg(context, 0.54)
                               : _fg(context, 0.30),
@@ -3090,8 +3104,9 @@ class _LyricsCardDialogState extends State<_LyricsCardDialog> {
                           padding: const EdgeInsets.only(bottom: 10),
                           child: Text(
                             line.isEmpty ? '♪' : line,
-                            style: TextStyle(
-                              color: _fg(context),
+                            style: const TextStyle(
+                              // The card is dark in every theme.
+                              color: Colors.white,
                               fontSize: 20,
                               height: 1.35,
                               fontWeight: FontWeight.w700,
@@ -3111,14 +3126,14 @@ class _LyricsCardDialogState extends State<_LyricsCardDialog> {
                                   song.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: _fg(context)),
+                                  style: const TextStyle(color: Colors.white),
                                 ),
                                 Text(
                                   song.artist,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: _fg(context, 0.54),
+                                  style: const TextStyle(
+                                    color: Colors.white54,
                                     fontSize: 12,
                                   ),
                                 ),
@@ -3249,7 +3264,12 @@ class _WaveformSeekBar extends StatelessWidget {
                             color: Theme.of(context).colorScheme.onSurface,
                             phase: position.inMilliseconds / 1000 * 2 * math.pi,
                             // Shaped stand-in until the real bars are decoded.
-                            peaks: bars.data ?? waveformPeaks(song.id, 72),
+                            // FutureBuilder still holds the previous song's meanwhile.
+                            peaks:
+                                (bars.connectionState == ConnectionState.done
+                                    ? bars.data
+                                    : null) ??
+                                waveformPeaks(song.id, 72),
                             progress: progress,
                           ),
                         ),
@@ -4138,7 +4158,11 @@ class _SongCollectionPageState extends State<SongCollectionPage>
       onTap: () async {
         if (selecting) return toggleSelected(song);
         // Next/previous follow this page's order, not the whole library.
-        await player.playAt(index, order: songs);
+        try {
+          await player.playAt(index, order: songs);
+        } catch (_) {
+          return _notify('This audio file could not be played.');
+        }
         if (context.mounted) {
           Navigator.of(context).push(
             MaterialPageRoute<void>(
@@ -6931,6 +6955,19 @@ mixin _SongSelection<T extends StatefulWidget> on State<T> {
   Future<void> _trashSelection() async {
     final songs = _selection;
     final library = MusicLibrary();
+    // Deleting one CUE track would delete its whole album's file.
+    final files = {
+      for (final song in songs)
+        if (song.cueTrack > 0) song.uri,
+    };
+    if (selectionPlayer.library.any(
+      (song) => files.contains(song.uri) && !selectedIds.contains(song.id),
+    )) {
+      return _notify(
+        'These tracks share one file with the rest of their album. Select the '
+        'whole album to delete it.',
+      );
+    }
     try {
       if (!await library.trashSongs(songs)) return;
     } on PlatformException catch (error) {

@@ -47,17 +47,21 @@ class MusicLibrary {
 
   /// [song]'s real loudness bars, decoded once and cached on the device;
   /// null when the file can't be decoded.
+  // shortcut: none for CUE tracks, whose file holds the whole album; decode
+  // just the track's part if their real bars are wanted.
   static Future<List<double>?> waveform(Song song, int bins) =>
       _waveforms.putIfAbsent(
         '${song.id}-$bins',
-        () => _channel
-            .invokeListMethod<double>('getWaveform', {
-              'uri': song.uri.toString(),
-              // Size in the key, so a replaced file is decoded again.
-              'key': '${song.id}-${song.size}',
-              'bins': bins,
-            })
-            .catchError((Object _) => null),
+        () => song.cueTrack > 0
+            ? Future.value()
+            : _channel
+                  .invokeListMethod<double>('getWaveform', {
+                    'uri': song.uri.toString(),
+                    // Size in the key, so a replaced file is decoded again.
+                    'key': '${song.id}-${song.size}',
+                    'bins': bins,
+                  })
+                  .catchError((Object _) => null),
       );
 
   /// Bumped when a cover is saved or removed, so artwork on screen reloads.
@@ -120,7 +124,9 @@ class MusicLibrary {
       [for (final item in result) Map<String, dynamic>.from(item as Map)],
       [for (final text in sheets ?? const <String>[]) ?parseCue(text)],
     ).map((map) => {...map, ...?_tagEdits[tagEditKey(map)]}).toList();
-    return borrowArtistGenres(maps).map(Song.fromMap).toList(growable: false);
+    final songs = borrowArtistGenres(maps).map(Song.fromMap).toList();
+    // Edited titles and CUE tracks are not where the phone's order put them.
+    return inTitleOrder(songs);
   }
 
   /// Extra folders scanned directly, as (uri, readable name).
@@ -149,7 +155,8 @@ class MusicLibrary {
   Future<bool> trashSongs(List<Song> songs, {bool restore = false}) async {
     final done =
         await _channel.invokeMethod<bool>('trashSongs', {
-          'uris': [for (final song in songs) song.uri.toString()],
+          // CUE tracks share a file.
+          'uris': {for (final song in songs) song.uri.toString()}.toList(),
           'trash': !restore,
         }) ??
         false;
@@ -171,7 +178,8 @@ class MusicLibrary {
               'uri': song.uri.toString(),
               'fileName': song.fileName,
               'path': song.path,
-              'lyrics': await loadLyrics(song),
+              // One CUE track's lyrics do not belong to the whole file.
+              'lyrics': song.cueTrack > 0 ? null : await loadLyrics(song),
             },
         ],
       },
@@ -236,19 +244,21 @@ class MusicLibrary {
   Future<String?> loadLyrics(Song song) => _lyrics[song.id] ??= _channel
       .invokeMethod<String>('getLyrics', {
         'uri': song.uri.toString(),
-        'fileName': song.fileName,
+        'fileName': _lyricsFileName(song),
       })
       .catchError((Object _) => null)
       .then((found) async {
-        if (found != null && isSyncedLyrics(found)) return found;
-        final saved = await _readAppLyrics('${_base(song)}.lrc');
-        // A synced copy saved in the app beats unsynced tags.
-        return saved != null && isSyncedLyrics(saved) ? saved : found ?? saved;
+        final saved = await _readAppLyrics('${_lyricsBase(song)}.lrc');
+        // Lyrics saved in the app win, unless only the others are synced.
+        return saved == null ||
+                found != null && isSyncedLyrics(found) && !isSyncedLyrics(saved)
+            ? found
+            : saved;
       });
 
   /// Saves downloaded lyrics as "Song.lrc" for "Song.flac"; see [_store].
   Future<void> saveDownloadedLyrics(Song song, String lyrics) async {
-    await _store(song, '${_base(song)}.lrc', lyrics);
+    await _store(song, '${_lyricsBase(song)}.lrc', lyrics);
     _lyrics[song.id] = Future.value(lyrics);
   }
 
@@ -256,13 +266,13 @@ class MusicLibrary {
   Future<String?> loadStoredTranslation(Song song) async =>
       await _channel
           .invokeMethod<String>('getStoredTranslation', {
-            'fileName': song.fileName,
+            'fileName': _lyricsFileName(song),
           })
           .catchError((Object _) => null) ??
-      await _readAppLyrics('${_base(song)}.en.lrc');
+      await _readAppLyrics('${_lyricsBase(song)}.en.lrc');
 
   Future<void> saveTranslation(Song song, String lrc) =>
-      _store(song, '${_base(song)}.en.lrc', lrc);
+      _store(song, '${_lyricsBase(song)}.en.lrc', lrc);
 
   /// Into the lyrics folder, next to the song when it is inside it, so the
   /// lyrics stay with the music; else in the app's storage.
@@ -298,6 +308,15 @@ class MusicLibrary {
         : song.fileName;
     return name.replaceAll('/', '_');
   }
+
+  /// [_base], with the track number for CUE tracks, which share a file.
+  static String _lyricsBase(Song song) => song.cueTrack > 0
+      ? '${_base(song)} - ${'${song.cueTrack}'.padLeft(2, '0')}'
+      : _base(song);
+
+  /// The file name whose matching .lrc is [song]'s.
+  static String _lyricsFileName(Song song) =>
+      song.cueTrack > 0 ? '${_lyricsBase(song)}.cue' : song.fileName;
 
   /// Name of the picked .lrc folder, or null when none is set.
   Future<String?> lyricsFolder() => _channel
@@ -372,6 +391,19 @@ class MusicLibrary {
         })
         .catchError((Object _) => null);
   }
+}
+
+/// [songs] by title, ignoring case; ties keep their order.
+List<Song> inTitleOrder(List<Song> songs) {
+  final keyed =
+      [
+        for (final (i, song) in songs.indexed)
+          (song.title.toLowerCase(), i, song),
+      ]..sort((a, b) {
+        final title = a.$1.compareTo(b.$1);
+        return title != 0 ? title : a.$2 - b.$2;
+      });
+  return [for (final (_, _, song) in keyed) song];
 }
 
 /// Songs without a genre tag take the most common genre among their artist's
