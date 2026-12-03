@@ -3615,6 +3615,7 @@ class AlbumsPage extends StatelessWidget {
         (song) => '${song.album}\u0000${song.albumArtist}',
       ).map((album, tracks) => MapEntry(album, inTrackOrder(tracks))),
       player: player,
+      albumOrder: true,
       name: (tracks) => tracks.first.album,
       detail: (tracks) => tracks.first.albumArtist,
     );
@@ -3633,6 +3634,7 @@ class ArtistsPage extends StatelessWidget {
       title: 'Artists',
       groups: groupSongs(songs, (song) => song.artist),
       player: player,
+      albumOrder: true,
       detail: (tracks) {
         final albums = tracks
             .map((song) => (song.album, song.albumArtist))
@@ -3675,6 +3677,7 @@ class _GroupedLibraryPage extends StatelessWidget {
     required this.player,
     required this.detail,
     this.name,
+    this.albumOrder = false,
   });
 
   final String title;
@@ -3684,6 +3687,9 @@ class _GroupedLibraryPage extends StatelessWidget {
 
   /// A group's name when it is not its key.
   final String Function(List<Song> tracks)? name;
+
+  /// Passed on to the [SongCollectionPage] a group opens.
+  final bool albumOrder;
 
   @override
   Widget build(BuildContext context) {
@@ -3699,6 +3705,7 @@ class _GroupedLibraryPage extends StatelessWidget {
           subtitle: _trackCount(entries[index].value.length),
           songs: entries[index].value,
           player: player,
+          albumOrder: albumOrder,
         ),
       ),
     );
@@ -3801,6 +3808,7 @@ class SongCollectionPage extends StatefulWidget {
     required this.player,
     this.playlist,
     this.actions = const [],
+    this.albumOrder = false,
   });
 
   final String title;
@@ -3811,6 +3819,10 @@ class SongCollectionPage extends StatefulWidget {
   /// Set when showing a playlist, so songs can be removed from it.
   final String? playlist;
   final List<Widget> actions;
+
+  /// Lists songs album by album in track order, with a menu to switch to
+  /// title order. Otherwise [songs] keep the order they came in.
+  final bool albumOrder;
 
   @override
   State<SongCollectionPage> createState() => _SongCollectionPageState();
@@ -3828,6 +3840,7 @@ class _SongCollectionPageState extends State<SongCollectionPage>
   PlayerController get selectionPlayer => widget.player;
 
   (List<Song>, List<Song>, List<Song>)? _cache;
+  bool _byTitle = false;
 
   /// The page's songs as the library has them now: with edited tags, and
   /// without trashed files.
@@ -3838,7 +3851,14 @@ class _SongCollectionPageState extends State<SongCollectionPage>
       return fresh;
     }
     final byId = {for (final song in library) song.id: song};
-    final fresh = [for (final song in widget.songs) ?byId[song.id]];
+    var fresh = [for (final song in widget.songs) ?byId[song.id]];
+    if (widget.albumOrder) {
+      fresh = _byTitle
+          ? (fresh..sort(
+              (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+            ))
+          : inAlbumOrder(fresh);
+    }
     _cache = (widget.songs, library, fresh);
     return fresh;
   }
@@ -3861,7 +3881,30 @@ class _SongCollectionPageState extends State<SongCollectionPage>
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 14, letterSpacing: 1.6),
         ),
-        actions: widget.actions,
+        actions: [
+          ...widget.actions,
+          if (widget.albumOrder)
+            PopupMenuButton<bool>(
+              tooltip: 'Sort by',
+              icon: const Icon(Icons.sort_rounded),
+              initialValue: _byTitle,
+              onSelected: (byTitle) => setState(() {
+                _byTitle = byTitle;
+                _cache = null;
+              }),
+              itemBuilder: (context) => [
+                for (final (byTitle, label) in const [
+                  (false, 'Album order'),
+                  (true, 'Title'),
+                ])
+                  CheckedPopupMenuItem(
+                    value: byTitle,
+                    checked: byTitle == _byTitle,
+                    child: Text(label),
+                  ),
+              ],
+            ),
+        ],
       ),
       bottomNavigationBar: selecting ? selectionBar() : null,
       body: songs.isEmpty
@@ -4625,6 +4668,7 @@ void openSongsWhere(
         subtitle: _trackCount(songs.length),
         songs: songs,
         player: player,
+        albumOrder: true,
       ),
     ),
   );

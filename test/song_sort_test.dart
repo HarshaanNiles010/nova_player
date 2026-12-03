@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nova_player/group_by.dart';
 import 'package:nova_player/song.dart';
 import 'package:nova_player/song_sort.dart';
 
@@ -43,6 +44,16 @@ void main() {
       'two',
       'z',
     ]);
+  });
+
+  test('album order keeps each album together, unnumbered songs last', () {
+    final songs = [
+      song('a', album: 'Y', track: 2),
+      song('b', album: 'X'),
+      song('c', album: 'Y', track: 1),
+      song('d', album: 'X', track: 1),
+    ];
+    expect(titles(inAlbumOrder(songs)), ['d', 'b', 'c', 'a']);
   });
 
   test('newest, longest and most played come first, ties by title', () {

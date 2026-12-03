@@ -79,6 +79,15 @@ List<Object> gridRows(List<Object> rows, int columns) {
   return out;
 }
 
+/// Songs album by album, each in track order.
+List<Song> inAlbumOrder(List<Song> songs) => [
+  for (final album in groupSongs(
+    songs,
+    (song) => '${song.album}\u0000${song.albumArtist}',
+  ).values)
+    ...inTrackOrder(album),
+];
+
 /// An album's songs by disc and track number, so they play through in order
 /// (and gaplessly); songs without a number follow, by title.
 List<Song> inTrackOrder(List<Song> songs) {
