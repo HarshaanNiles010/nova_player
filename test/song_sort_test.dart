@@ -56,6 +56,12 @@ void main() {
     expect(titles(inAlbumOrder(songs)), ['d', 'b', 'c', 'a']);
   });
 
+  test('filter text matches words in any order, ignoring accents', () {
+    expect(textMatches('Pensées\u0000Some Band', 'band pensees'), isTrue);
+    expect(textMatches('Pensées\u0000Some Band', 'other'), isFalse);
+    expect(textMatches('Anything', ''), isTrue);
+  });
+
   test('newest, longest and most played come first, ties by title', () {
     final songs = [
       song('b', added: 5, seconds: 1),

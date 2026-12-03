@@ -185,8 +185,13 @@ String foldForSearch(String text) =>
 
 /// Whether every word of [query] appears somewhere in [song]'s title, artist
 /// or album, in any order, ignoring case and accents.
-bool searchMatches(Song song, String query) {
-  final haystack = foldForSearch('${song.title} ${song.artist} ${song.album}');
+bool searchMatches(Song song, String query) =>
+    textMatches('${song.title} ${song.artist} ${song.album}', query);
+
+/// Whether every word of [query] appears somewhere in [text], like
+/// [searchMatches].
+bool textMatches(String text, String query) {
+  final haystack = foldForSearch(text);
   return foldForSearch(query)
       .split(RegExp(r'\s+'))
       .where((word) => word.isNotEmpty)

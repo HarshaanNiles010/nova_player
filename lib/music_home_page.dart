@@ -992,7 +992,15 @@ class _FastScrollerState extends State<_FastScroller> {
             constraints.maxHeight - widget.bottomInset - _thumbHeight;
         return Stack(
           children: [
-            widget.child,
+            // The controller is silent about the list's length, so without
+            // this the bar would only show (or hide) after a scroll.
+            NotificationListener<ScrollMetricsNotification>(
+              onNotification: (_) {
+                setState(() {});
+                return false;
+              },
+              child: widget.child,
+            ),
             Positioned.fill(
               child: ListenableBuilder(
                 listenable: widget.controller,
@@ -3670,7 +3678,7 @@ class FoldersPage extends StatelessWidget {
   }
 }
 
-class _GroupedLibraryPage extends StatelessWidget {
+class _GroupedLibraryPage extends StatefulWidget {
   const _GroupedLibraryPage({
     required this.title,
     required this.groups,
@@ -3692,10 +3700,66 @@ class _GroupedLibraryPage extends StatelessWidget {
   final bool albumOrder;
 
   @override
+  State<_GroupedLibraryPage> createState() => _GroupedLibraryPageState();
+}
+
+class _GroupedLibraryPageState extends State<_GroupedLibraryPage> {
+  final _scrollController = ScrollController();
+  final _filterController = TextEditingController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _filterController.dispose();
+    super.dispose();
+  }
+
+  void _filterChanged() {
+    setState(() {});
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+  }
+
+  Widget _filterField() => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+    child: TextField(
+      controller: _filterController,
+      onChanged: (_) => _filterChanged(),
+      textInputAction: TextInputAction.search,
+      textAlignVertical: TextAlignVertical.center,
+      // Otherwise the keyboard comes back after an opened page closes.
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+      decoration: InputDecoration(
+        hintText: 'Filter ${widget.title.toLowerCase()}',
+        prefixIcon: const Icon(Icons.search_rounded),
+        filled: false,
+        isDense: true,
+        border: const OutlineInputBorder(borderRadius: BorderRadius.zero),
+        suffixIcon: _filterController.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Clear filter',
+                iconSize: 20,
+                onPressed: () {
+                  _filterController.clear();
+                  _filterChanged();
+                },
+                icon: const Icon(Icons.close_rounded),
+              ),
+      ),
+    ),
+  );
+
+  @override
   Widget build(BuildContext context) {
+    final _GroupedLibraryPage(:title, :groups, :player, :detail, :name) =
+        widget;
     // Follows the main page: text only lists names, compact fits three across.
     final layout = lookOptions.value.listLayout;
-    final entries = groups.entries.toList();
+    // Album keys hold the album artist too, so either name finds an album.
+    final entries = [
+      for (final entry in groups.entries)
+        if (textMatches(entry.key, _filterController.text)) entry,
+    ];
     String label(int index) =>
         name?.call(entries[index].value) ?? entries[index].key;
     void open(BuildContext context, int index) => Navigator.of(context).push(
@@ -3705,7 +3769,7 @@ class _GroupedLibraryPage extends StatelessWidget {
           subtitle: _trackCount(entries[index].value.length),
           songs: entries[index].value,
           player: player,
-          albumOrder: albumOrder,
+          albumOrder: widget.albumOrder,
         ),
       ),
     );
@@ -3725,75 +3789,126 @@ class _GroupedLibraryPage extends StatelessWidget {
       ),
       body: groups.isEmpty
           ? Center(child: Text('No ${title.toLowerCase()} found.'))
-          : layout == ListLayout.textOnly
-          ? ListView.builder(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 32),
-              itemCount: entries.length,
-              itemBuilder: (context, index) {
-                final tracks = entries[index].value;
-                return ListTile(
-                  title: Text(
-                    label(index),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(detail(tracks)),
-                  onTap: () => open(context, index),
-                );
-              },
-            )
-          : GridView.builder(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-              itemCount: entries.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: layout == ListLayout.compact ? 3 : 2,
-                mainAxisSpacing: 24,
-                crossAxisSpacing: 18,
-                childAspectRatio: layout == ListLayout.compact ? 0.7 : 0.76,
-              ),
-              itemBuilder: (context, index) {
-                final tracks = entries[index].value;
-                return InkWell(
-                  onTap: () => open(context, index),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) => Center(
-                            child: _DeviceArtwork(
-                              song: tracks.first,
-                              shape: lookOptions.value.artShape,
-                              size: math.min(
-                                constraints.maxWidth,
-                                constraints.maxHeight,
-                              ),
-                            ),
+          : Column(
+              children: [
+                _filterField(),
+                Expanded(
+                  child: entries.isEmpty
+                      ? const Center(child: Text('No matches.'))
+                      : _FastScroller(
+                          controller: _scrollController,
+                          labelAt: (fraction) => indexLetterOf(
+                            label((fraction * (entries.length - 1)).round()),
                           ),
+                          child: layout == ListLayout.textOnly
+                              ? ListView.builder(
+                                  controller: _scrollController,
+                                  // Fixed row height, so fast-scroll jumps skip the rows between.
+                                  prototypeItem: const ListTile(
+                                    title: Text('', maxLines: 1),
+                                    subtitle: Text('', maxLines: 1),
+                                  ),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    8,
+                                    8,
+                                    8,
+                                    32,
+                                  ),
+                                  itemCount: entries.length,
+                                  itemBuilder: (context, index) {
+                                    final tracks = entries[index].value;
+                                    return ListTile(
+                                      title: Text(
+                                        label(index),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      subtitle: Text(
+                                        detail(tracks),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      onTap: () => open(context, index),
+                                    );
+                                  },
+                                )
+                              : GridView.builder(
+                                  controller: _scrollController,
+                                  padding: const EdgeInsets.fromLTRB(
+                                    20,
+                                    12,
+                                    20,
+                                    32,
+                                  ),
+                                  itemCount: entries.length,
+                                  gridDelegate:
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount:
+                                            layout == ListLayout.compact
+                                            ? 3
+                                            : 2,
+                                        mainAxisSpacing: 24,
+                                        crossAxisSpacing: 18,
+                                        childAspectRatio:
+                                            layout == ListLayout.compact
+                                            ? 0.7
+                                            : 0.76,
+                                      ),
+                                  itemBuilder: (context, index) {
+                                    final tracks = entries[index].value;
+                                    return InkWell(
+                                      onTap: () => open(context, index),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                            child: LayoutBuilder(
+                                              builder: (context, constraints) =>
+                                                  Center(
+                                                    child: _DeviceArtwork(
+                                                      song: tracks.first,
+                                                      shape: lookOptions
+                                                          .value
+                                                          .artShape,
+                                                      size: math.min(
+                                                        constraints.maxWidth,
+                                                        constraints.maxHeight,
+                                                      ),
+                                                    ),
+                                                  ),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Text(
+                                            label(index),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            detail(tracks).toUpperCase(),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                              fontSize: 10,
+                                              letterSpacing: 1,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        label(index),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w500),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        detail(tracks).toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          fontSize: 10,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+                ),
+              ],
             ),
     );
   }

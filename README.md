@@ -14,6 +14,7 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 - Swipe a song left or right to add it to the queue.
 - The song that is playing stands out in every list: a tinted row, a bold title and a playing mark on its cover (or before its title in the text-only list).
 - Album art, with album and artist pages. Tap the artist or album name on Now Playing to open them. Songs are listed album by album in track order; the sort button switches to title order.
+- The Albums, Artists and Folders pages have a filter box and the same fast-scroll bar as the track list. Albums can be filtered by album or album artist.
 - Albums play in disc and track order, so post-rock and live albums run on without gaps; songs without a track number follow by title.
 - Albums are grouped by their album artist tag, so two artists' "Greatest Hits" stay separate and a compilation stays one album. A song without the tag counts under its own artist. The tag is read on Android 11 and later.
 - A song without a genre tag takes the genre most of its artist's other songs have, so fewer land under Unknown genre. Files are not changed; set the rest with **Edit tags**.
