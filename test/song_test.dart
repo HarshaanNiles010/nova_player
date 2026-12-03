@@ -211,6 +211,15 @@ void main() {
     ]);
   });
 
+  test('same files in any order are unchanged, an edited one is not', () {
+    Song file(String id, {int size = 1}) =>
+        Song.fromMap({'id': id, 'uri': 'content://$id', 'size': size});
+    final songs = [file('1'), file('2')];
+    expect(sameFiles(songs, songs.reversed.toList()), isTrue);
+    expect(sameFiles(songs, [file('1'), file('2', size: 9)]), isFalse);
+    expect(sameFiles(songs, [file('1')]), isFalse);
+  });
+
   test('title order ignores case and keeps ties in place', () {
     Song titled(String title, String id) =>
         Song.fromMap({'id': id, 'title': title, 'uri': 'content://$id'});

@@ -54,32 +54,56 @@ class MusicFolders(private val context: Context) {
                 val cached = oldCache.optJSONObject(key)
                     ?.takeIf { it.optLong("m") == modified && it.optLong("s") == size }
                 val tags = cached ?: readTags(uri, modified, size) ?: return@walk
-                newCache.put(key, tags)
-                songs += mapOf(
-                    "id" to "doc:$key",
-                    "title" to tags.optString("title").ifBlank { name.substringBeforeLast('.') },
-                    "artist" to tags.optString("artist"),
-                    "album" to tags.optString("album"),
-                    "duration" to tags.optLong("duration"),
-                    "fileName" to name,
-                    "mimeType" to mime,
-                    "year" to tags.optString("year").take(4).toIntOrNull(),
-                    "genre" to tags.optString("genre"),
-                    "dateAdded" to modified, // SAF has no added date; last modified is closest
-                    "size" to size,
-                    // Document ids look like "primary:Music/Album/song.flac"
-                    // or "3738-3432:Music/song.flac" for an SD card.
-                    "folder" to docId.substringAfter(':').substringBeforeLast('/', ""),
-                    "path" to docId.substringBefore(':').let { volume ->
-                        val root = if (volume == "primary") "/storage/emulated/0" else "/storage/$volume"
-                        "$root/${docId.substringAfter(':')}"
-                    },
-                    "uri" to key,
-                )
+                newCache.put(key, tags.put("name", name).put("mime", mime))
+                songs += songOf(key, docId, tags)
             }
         }
         runCatching { cacheFile.writeText(newCache.toString()) }
         return songs
+    }
+
+    /**
+     * The songs the last [scan] found, without walking the folders (which takes seconds).
+     * Null when that is not known: never scanned, or saved by an older version.
+     */
+    fun lastScan(alreadyIndexed: (name: String, size: Long) -> Boolean): List<Map<String, Any?>>? {
+        if (trees.isEmpty()) return emptyList()
+        if (!cacheFile.exists()) return null
+        val cache = readCache()
+        val songs = mutableListOf<Map<String, Any?>>()
+        for (key in cache.keys()) {
+            if (trees.none { key.startsWith("$it/") }) continue // folder since removed
+            val tags = cache.getJSONObject(key)
+            if (!tags.has("name")) return null
+            if (alreadyIndexed(tags.getString("name"), tags.optLong("s"))) continue
+            songs += songOf(key, DocumentsContract.getDocumentId(Uri.parse(key)), tags)
+        }
+        return songs
+    }
+
+    private fun songOf(key: String, docId: String, tags: JSONObject): Map<String, Any?> {
+        val name = tags.getString("name")
+        return mapOf(
+            "id" to "doc:$key",
+            "title" to tags.optString("title").ifBlank { name.substringBeforeLast('.') },
+            "artist" to tags.optString("artist"),
+            "album" to tags.optString("album"),
+            "duration" to tags.optLong("duration"),
+            "fileName" to name,
+            "mimeType" to tags.optString("mime"),
+            "year" to tags.optString("year").take(4).toIntOrNull(),
+            "genre" to tags.optString("genre"),
+            "dateAdded" to tags.optLong("m"), // SAF has no added date; last modified is closest
+            "size" to tags.optLong("s"),
+            // Document ids look like "primary:Music/Album/song.flac"
+            // or "3738-3432:Music/song.flac" for an SD card.
+            "folder" to docId.substringAfter(':').substringBeforeLast('/', ""),
+            "path" to docId.substringBefore(':').let { volume ->
+                val root = if (volume == "primary") "/storage/emulated/0" else "/storage/$volume"
+                "$root/${docId.substringAfter(':')}"
+            },
+            "uri" to key,
+        )
     }
 
     private fun walk(tree: Uri, visit: (String, String, String, Long, Long) -> Unit) {

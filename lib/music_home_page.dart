@@ -203,7 +203,7 @@ class _MusicHomePageState extends State<MusicHomePage>
   /// Reads the library again without the loading spinner, keeping the scroll.
   Future<void> _reloadSongs() async {
     try {
-      _allSongs = await _library.loadSongs();
+      _allSongs = await _library.loadSongs(quick: true);
       await _showSongs();
     } catch (_) {
       _showMessage('The music library could not be read.');
@@ -228,7 +228,23 @@ class _MusicHomePageState extends State<MusicHomePage>
     if (_sort == SongSort.mostPlayed) _plays = await _loadPlays();
     _hidden = await _settings.loadHidden();
     unawaited(restoreEqualizer(_player.equalizer));
-    await _loadLibrary();
+    await _loadLibrary(quick: true);
+    unawaited(_checkFolders());
+  }
+
+  /// Walks the extra folders, which takes seconds, after the songs from their
+  /// last scan are already on screen.
+  Future<void> _checkFolders() async {
+    try {
+      if (_songs.isEmpty || (await _library.musicFolders()).isEmpty) return;
+      final found = await _library.loadSongs();
+      // Unchanged: leave the list and what is playing alone.
+      if (sameFiles(found, _allSongs)) return;
+      _allSongs = found;
+      await _showSongs();
+    } catch (_) {
+      // The songs on screen stay; a refresh reports what is wrong.
+    }
   }
 
   bool _sessionRestored = false;
@@ -302,13 +318,13 @@ class _MusicHomePageState extends State<MusicHomePage>
     }
   }
 
-  Future<void> _loadLibrary() async {
+  Future<void> _loadLibrary({bool quick = false}) async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      _allSongs = await _library.loadSongs();
+      _allSongs = await _library.loadSongs(quick: quick);
       final songs = _shownSongs();
       await _player.setSongs(songs);
       if (!mounted) return;

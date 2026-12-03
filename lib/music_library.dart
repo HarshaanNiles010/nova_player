@@ -113,10 +113,16 @@ class MusicLibrary {
     libraryChanged.value++;
   }
 
-  Future<List<Song>> loadSongs() async {
+  /// [quick] takes the extra folders' songs from their last scan, which is
+  /// much faster but misses files changed since.
+  Future<List<Song>> loadSongs({bool quick = false}) async {
     await _loadCovers();
     _tagEdits = await SettingsStore().loadTagEdits();
-    final result = await _channel.invokeMethod<List<dynamic>>('getSongs') ?? [];
+    final result =
+        await _channel.invokeMethod<List<dynamic>>('getSongs', {
+          'quick': quick,
+        }) ??
+        [];
     final sheets = await _channel
         .invokeListMethod<String>('getCueSheets')
         .catchError((Object _) => null);

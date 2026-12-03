@@ -73,7 +73,7 @@ class MainActivity : AudioServiceActivity() {
             "com.novaplayer/music_library"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "getSongs" -> loadSongs(result)
+                "getSongs" -> loadSongs(call.argument<Boolean>("quick") ?: false, result)
                 "getLyrics" -> loadLyrics(
                     call.argument<String>("uri"),
                     call.argument<String>("fileName"),
@@ -589,11 +589,11 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
-    private fun loadSongs(result: MethodChannel.Result) {
+    private fun loadSongs(quick: Boolean, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
             checkSelfPermission(requiredPermission()) == PackageManager.PERMISSION_GRANTED
         ) {
-            querySongs(result)
+            querySongs(quick, result)
             return
         }
         if (pendingResult != null) {
@@ -628,13 +628,14 @@ class MainActivity : AudioServiceActivity() {
         val result = pendingResult ?: return
         pendingResult = null
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            querySongs(result)
+            querySongs(false, result)
         } else {
             result.error("PERMISSION_DENIED", "Audio permission was denied", null)
         }
     }
 
-    private fun querySongs(result: MethodChannel.Result) {
+    /** [quick] takes extra folders' songs from their last scan instead of walking them again. */
+    private fun querySongs(quick: Boolean, result: MethodChannel.Result) {
         val projection = mutableListOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -733,7 +734,9 @@ class MainActivity : AudioServiceActivity() {
                     )
                 }
             }
-            val extra = musicFolders.scan { name, size -> (name to size) in indexed }
+            val known = { name: String, size: Long -> (name to size) in indexed }
+            val extra = (if (quick) runCatching { musicFolders.lastScan(known) }.getOrNull() else null)
+                ?: musicFolders.scan(known)
             if (extra.isNotEmpty()) {
                 songs += extra
                 songs.sortBy { (it["title"] as? String)?.lowercase() ?: "" }

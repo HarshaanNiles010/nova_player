@@ -125,6 +125,13 @@ class Song {
   }
 }
 
+/// Whether [a] and [b] list the same songs, none of whose files changed.
+bool sameFiles(List<Song> a, List<Song> b) {
+  (String, String, int, int) file(Song song) =>
+      (song.id, song.title, song.size, song.dateAdded);
+  return a.length == b.length && a.map(file).toSet().containsAll(b.map(file));
+}
+
 /// Identifies a file for tag edits: its path, which survives re-indexing
 /// and, unlike the file name, is never shared by two songs.
 String tagEditKey(Map<String, dynamic> map) {
