@@ -71,7 +71,7 @@ class PlaylistStore extends ChangeNotifier {
     final byId = {for (final song in library) song.id: song};
     final byFile = <String, Song>{};
     for (final song in library) {
-      byFile.putIfAbsent(song.fileName, () => song);
+      byFile.putIfAbsent(song.key, () => song);
     }
     return [
       for (final entry in _playlists[name] ?? const <PlaylistEntry>[])

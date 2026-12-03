@@ -30,8 +30,9 @@ List<Song> fromM3u(String text, List<Song> library) {
 String _fileName(String path) {
   final name = path.split(RegExp(r'[/\\]')).last;
   try {
-    return Uri.decodeFull(name).toLowerCase();
-  } on ArgumentError {
-    return name.toLowerCase(); // a literal "%", as in "100% Love.mp3"
+    return Uri.decodeComponent(name).toLowerCase();
+  } catch (_) {
+    // A literal "%", as in "100% Love.mp3", or escapes that are not UTF-8.
+    return name.toLowerCase();
   }
 }

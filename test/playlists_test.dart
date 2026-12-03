@@ -31,6 +31,21 @@ void main() {
     expect(store.lengthOf('Mix'), 3);
   });
 
+  test('finds a CUE track after re-indexing, not the whole file', () {
+    final store = PlaylistStore.instance
+      ..restore('{"Mix": [{"id": "1#2", "file": "a.flac#2"}]}');
+    Song track(int number) => Song.fromMap({
+      'id': '99#$number',
+      'title': 'Track $number',
+      'uri': 'content://media/99',
+      'fileName': 'a.flac',
+      'cueTrack': number,
+    });
+    expect(store.songsOf('Mix', [track(1), track(2)]).map((s) => s.title), [
+      'Track 2',
+    ]);
+  });
+
   test('reorder keeps entries for songs no longer on the phone', () async {
     final store = PlaylistStore.instance
       ..restore(

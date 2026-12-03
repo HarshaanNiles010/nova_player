@@ -59,5 +59,7 @@ void main() {
       library[0],
     ]);
     expect(fromM3u('file:///x/b%2Emp3', library), [library[1]]);
+    expect(fromM3u('x/C%20%26%20D.mp3', [song('C & D.mp3')]), hasLength(1));
+    expect(fromM3u('x/caf%E9.mp3', library), isEmpty); // not UTF-8
   });
 }
