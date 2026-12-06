@@ -86,7 +86,7 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 
 **Also**
 - Back up playlists, smart playlists, favourites, settings and listening stats to one file, and restore them on a new phone or after a reinstall.
-- A duplicate finder in Settings: the same song in several files (title, artist and length match, ignoring tags like "(Remastered)"), best copy first. Hide the extra copies from the library without deleting anything.
+- A duplicate finder in Settings: the same song in several files (title, artist and length match, ignoring tags like "(Remastered)"), best copy first. Hide the extra copies from the library without deleting anything. Group and sort the list like the library (by artist, album, genre, year or format; by recently added, longest or most played), with the same fast-scroll bar.
 - Listening stats, with a year in review: your top song, artist, album and genre of any year as swipeable slides, ending in a card you can share (the ✨ button on Your Stats).
 - Home-screen widgets in two sizes.
 
