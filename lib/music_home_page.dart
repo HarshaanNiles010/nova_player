@@ -101,15 +101,18 @@ class _MusicHomePageState extends State<MusicHomePage>
       : _searchBarStyle;
 
   Map<String, List<Song>> _groupsOf(List<Song> songs) =>
-      groupSongs(songs, _groupBy.keyFor);
+      groupSongs(songs, _groupBy.keyFor, keepOrder: _sort.ranks);
 
   /// Playback order matching the list on screen; cached so playAt keeps the
   /// same instance and does not reload the player on every tap.
   List<Song> _playOrder = const [];
 
   @override
-  List<Song> get selectableSongs =>
-      groupRows(_visibleSongs, _groupBy).whereType<Song>().toList();
+  List<Song> get selectableSongs => groupRows(
+    _visibleSongs,
+    _groupBy,
+    keepOrder: _sort.ranks,
+  ).whereType<Song>().toList();
 
   @override
   PlayerController get selectionPlayer => _player;
@@ -118,11 +121,15 @@ class _MusicHomePageState extends State<MusicHomePage>
     _sortedSongs = sortSongs(_songs, _sort, plays: _plays);
     _playOrder = _groupBy == GroupBy.none
         ? _sortedSongs
-        : groupRows(_sortedSongs, _groupBy).whereType<Song>().toList();
+        : groupRows(
+            _sortedSongs,
+            _groupBy,
+            keepOrder: _sort.ranks,
+          ).whereType<Song>().toList();
   }
 
   List<Object> get _rows {
-    final rows = groupRows(_visibleSongs, _groupBy);
+    final rows = groupRows(_visibleSongs, _groupBy, keepOrder: _sort.ranks);
     return lookOptions.value.listLayout == ListLayout.grid
         ? gridRows(rows, _gridColumns)
         : rows;

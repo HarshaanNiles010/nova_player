@@ -75,4 +75,22 @@ void main() {
       ['b', 'a', 'c'],
     );
   });
+
+  test('ranking sorts order groups by their top song, not A to Z', () {
+    final songs = sortSongs([
+      song('old', artist: 'A', album: 'X', track: 1, added: 1),
+      song('new', artist: 'B', album: 'Y', track: 2, added: 3),
+      song('mid', artist: 'B', album: 'Z', track: 1, added: 2),
+      song('newer', artist: 'B', album: 'Y', track: 1, added: 2),
+    ], SongSort.recentlyAdded);
+    expect(SongSort.recentlyAdded.ranks, isTrue);
+    expect(groupRows(songs, GroupBy.artist, keepOrder: true).first, 'B');
+    final rows = groupRows(songs, GroupBy.artistAlbum, keepOrder: true);
+    expect(titles(rows.whereType<Song>().toList()), [
+      'new',
+      'newer',
+      'mid',
+      'old',
+    ]);
+  });
 }

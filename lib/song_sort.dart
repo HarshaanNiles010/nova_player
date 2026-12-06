@@ -12,6 +12,13 @@ extension SongSortDetails on SongSort {
     SongSort.mostPlayed => 'Most played',
   };
 
+  /// Ranks songs by a measure rather than by name, so groups should follow
+  /// the ranking instead of going A to Z.
+  bool get ranks => switch (this) {
+    SongSort.recentlyAdded || SongSort.longest || SongSort.mostPlayed => true,
+    _ => false,
+  };
+
   /// What the fast-scroll bubble shows for [song] in this order.
   String scrollLabel(Song song, Map<String, int> plays) => switch (this) {
     SongSort.title => song.indexLetter,
