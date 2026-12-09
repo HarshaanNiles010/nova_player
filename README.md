@@ -70,7 +70,8 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 - Built-in themes, including ones inspired by Outer Wilds, Rain World, Hollow Knight and Celeste, and Obel (black, off-white and red), each with a light, dark or system mode.
 - **Wallpaper** theme (Android 12 and newer) takes its colors from your wallpaper, like Material You apps. A new wallpaper shows after the app restarts.
 - More themes can be downloaded in the app from [`themes/catalog.json`](themes/catalog.json).
-- Bundled fonts (Inter, IBM Plex Sans, Space Grotesk, Lora, JetBrains Mono and [Obel Mono](https://typographic.systems/obel-mono), all under the SIL Open Font License), plus any [Google Fonts](https://fonts.google.com) family downloaded in the app.
+- Settings → **Create theme** makes your own theme with a color wheel: background, cards, text and two accents, with a live preview and a warning when text would be hard to read. Parts of the app can also get their own color and font: the search bar, mini player, side menu, progress bar, player buttons, now playing title, lyrics and song list. Custom themes show a pencil in Appearance to edit or delete them, and are kept in backups.
+- Bundled fonts (Inter, IBM Plex Sans, Space Grotesk, Lora, JetBrains Mono and [Obel Mono](https://typographic.systems/obel-mono), all under the SIL Open Font License), plus any [Google Fonts](https://fonts.google.com) family, picked from a searchable list that shows each font in its own face and downloaded in the app.
 - Settings → Font → **Fonts from Typographic Systems** downloads fonts from [typographic.systems](https://typographic.systems), listed in [`fonts/catalog.json`](fonts/catalog.json). Each entry names the font's zip and the regular and bold files inside it, so a new font needs only a catalog entry; downloads are limited to typographic.systems over https.
 - Adjustable text size.
 - Settings → Look & feel changes how the player and library look. Pick a whole look (Classic, Glass, Poster, Turntable, Pure, Matching), then change any part of it:
@@ -207,6 +208,7 @@ Themes in the "Get more themes" screen come from [`themes/catalog.json`](themes/
 | `lib/smart_playlists.dart` | Smart playlists and the genre-mix ranking |
 | `lib/smart_shuffle.dart` | Smart shuffle settings and ordering |
 | `lib/theme.dart`, `lib/downloads.dart` | Themes and fonts, plus downloading them, lyrics from LRCLIB and covers from MusicBrainz |
+| `lib/theme_editor_page.dart` | Create theme page, color wheel and Google Fonts picker |
 | `lib/listening_history.dart`, `lib/stats_page.dart` | Play history and stats |
 | `android/app/src/main/kotlin/` | MediaStore scanning, extra folders, lyrics and cover files, and widgets |
 | `ios/Runner/AppDelegate.swift` | iPhone library scan, picked folders, artwork, lyrics and file picker |
