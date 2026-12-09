@@ -38,10 +38,41 @@ object Spectrum {
         val parts = segmentPool.invokeAll((0 until cores).map { i ->
             Callable {
                 val end = if (i == cores - 1) Long.MAX_VALUE else step * (i + 1)
-                segment(context, uri, step * i, end, durationUs, columns)
+                segment(context, uri, step * i, end, columns) { time ->
+                    (time * columns / durationUs).toInt()
+                }
             }
         }).map { it.get() ?: return null }
+        val (sampleRate, data) = combine(parts, columns) ?: return null
+        cache.writeBytes(ByteBuffer.allocate(4).putInt(sampleRate).array() + data)
+        return result(sampleRate, columns, data)
+    }
 
+    /**
+     * A quick spectrum from [windows] slices of [seconds] each, spread through
+     * the song, for scanning a whole library: a lossy cut-off runs through the
+     * whole song, so slices find it. Same shape as [analyse], not cached.
+     */
+    fun sampled(context: Context, uri: Uri, windows: Int = 3, seconds: Int = 8): Map<String, Any>? {
+        val durationUs = PcmDecoder.durationUs(context, uri) ?: return null
+        val perWindow = 8
+        val lengthUs = minOf(seconds * 1_000_000L, durationUs / windows).coerceAtLeast(1)
+        val parts = segmentPool.invokeAll((0 until windows).map { i ->
+            Callable {
+                // Slices centred at 1/4, 2/4, 3/4 of the song (for 3 windows).
+                val start = (durationUs * (i + 1) / (windows + 1) - lengthUs / 2).coerceAtLeast(0)
+                segment(context, uri, start, start + lengthUs, windows * perWindow) { time ->
+                    i * perWindow + ((time - start) * perWindow / lengthUs).toInt()
+                        .coerceIn(0, perWindow - 1)
+                }
+            }
+        }).map { it.get() ?: return null }
+        val (sampleRate, data) = combine(parts, windows * perWindow) ?: return null
+        return result(sampleRate, windows * perWindow, data)
+    }
+
+    /** Adds [parts] up and scales them to 0..255 levels; null when nothing decoded. */
+    private fun combine(parts: List<Part>, columns: Int): Pair<Int, ByteArray>? {
         val bins = FFT_SIZE / 2
         val power = Array(columns) { DoubleArray(bins) }
         val counts = IntArray(columns)
@@ -70,8 +101,7 @@ object Spectrum {
             val level = ((db[c][row] - (loudest - RANGE_DB)) / RANGE_DB).coerceIn(0.0, 1.0)
             data[c * ROWS + row] = (level * 255).toInt().toByte()
         }
-        cache.writeBytes(ByteBuffer.allocate(4).putInt(sampleRate).array() + data)
-        return result(sampleRate, columns, data)
+        return sampleRate to data
     }
 
     private fun result(sampleRate: Int, columns: Int, data: ByteArray) =
@@ -79,9 +109,10 @@ object Spectrum {
 
     private class Part(val power: Array<DoubleArray>, val counts: IntArray, var sampleRate: Int)
 
-    /** Summed power spectra per column for [startUs, endUs). */
+    /** Summed power spectra per column for [startUs, endUs); [columnOf] maps a time to one. */
     private fun segment(
-        context: Context, uri: Uri, startUs: Long, endUs: Long, durationUs: Long, columns: Int,
+        context: Context, uri: Uri, startUs: Long, endUs: Long, columns: Int,
+        columnOf: (Long) -> Int,
     ): Part? {
         val part = Part(Array(columns) { DoubleArray(FFT_SIZE / 2) }, IntArray(columns), 0)
         val window = DoubleArray(FFT_SIZE) { 0.5 - 0.5 * cos(2 * PI * it / (FFT_SIZE - 1)) }
@@ -91,7 +122,7 @@ object Spectrum {
         var column = -1
         val decoded = PcmDecoder.decode(context, uri, startUs, endUs) { time, rate, samples ->
             part.sampleRate = rate
-            val at = (time * columns / durationUs).toInt().coerceIn(0, columns - 1)
+            val at = columnOf(time).coerceIn(0, columns - 1)
             // A window never spans two columns.
             if (at != column) {
                 column = at

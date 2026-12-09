@@ -69,27 +69,54 @@ class MusicLibrary {
 
   /// [song]'s spectrogram, decoded on the phone and cached there; null when
   /// the file can't be decoded or on other platforms.
-  static Future<Spectrum?> spectrum(Song song, {int columns = 400}) =>
-      _spectra.putIfAbsent(
-        '${song.id}-$columns',
-        () => _channel
-            .invokeMapMethod<String, Object?>('getSpectrum', {
-              'uri': song.uri.toString(),
-              // Size in the key, so a replaced file is analysed again.
-              'key': '${song.id}-${song.size}',
-              'columns': columns,
-            })
-            .then(
-              (map) => map == null
-                  ? null
-                  : Spectrum(
-                      sampleRate: map['sampleRate']! as int,
-                      columns: map['columns']! as int,
-                      rows: map['rows']! as int,
-                      data: map['data']! as Uint8List,
-                    ),
-            )
-            .catchError((Object _) => null),
+  ///
+  /// [remember] false skips the in-memory copy, for the library scan; the
+  /// phone still caches it, so opening the song later is instant.
+  static Future<Spectrum?> spectrum(
+    Song song, {
+    int columns = 400,
+    bool remember = true,
+  }) => remember
+      ? _spectra.putIfAbsent(
+          '${song.id}-$columns',
+          () => _loadSpectrum(song, columns),
+        )
+      : _loadSpectrum(song, columns);
+
+  static Future<Spectrum?> _loadSpectrum(Song song, int columns) => _channel
+      .invokeMapMethod<String, Object?>('getSpectrum', {
+        'uri': song.uri.toString(),
+        // Size in the key, so a replaced file is analysed again.
+        'key': '${song.id}-${song.size}',
+        'columns': columns,
+      })
+      .then(
+        (map) => map == null
+            ? null
+            : Spectrum(
+                sampleRate: map['sampleRate']! as int,
+                columns: map['columns']! as int,
+                rows: map['rows']! as int,
+                data: map['data']! as Uint8List,
+              ),
+      )
+      .catchError((Object _) => null);
+
+  /// A quick spectrum from three slices of [song], for the library scan;
+  /// null when the file can't be decoded.
+  static Future<Spectrum?> quickSpectrum(Song song) => _channel
+      .invokeMapMethod<String, Object?>('getQuickSpectrum', {
+        'uri': song.uri.toString(),
+      })
+      .then(
+        (map) => map == null
+            ? null
+            : Spectrum(
+                sampleRate: map['sampleRate']! as int,
+                columns: map['columns']! as int,
+                rows: map['rows']! as int,
+                data: map['data']! as Uint8List,
+              ),
       );
 
   /// Bumped when a cover is saved or removed, so artwork on screen reloads.

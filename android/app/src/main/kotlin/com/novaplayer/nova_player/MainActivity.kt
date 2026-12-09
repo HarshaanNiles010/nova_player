@@ -59,6 +59,7 @@ class MainActivity : AudioServiceActivity() {
     private val songInfoExecutor = Executors.newSingleThreadExecutor()
     // One song at a time; Waveform splits each song across its own threads.
     private val waveformExecutor = newestFirstExecutor(1)
+    private val scanExecutor = Executors.newSingleThreadExecutor()
 
     private fun newestFirstExecutor(threads: Int) = ThreadPoolExecutor(
         threads, threads, 0, TimeUnit.MILLISECONDS,
@@ -136,6 +137,14 @@ class MainActivity : AudioServiceActivity() {
                     waveformExecutor.execute {
                         val bars = Waveform.bars(this, uri, key, bins)
                         runOnUiThread { result.success(bars) }
+                    }
+                }
+                "getQuickSpectrum" -> {
+                    val uri = Uri.parse(call.argument<String>("uri"))
+                    // Its own thread: a scan must not hold up the waveforms on screen.
+                    scanExecutor.execute {
+                        val spectrum = runCatching { Spectrum.sampled(this, uri) }.getOrNull()
+                        runOnUiThread { result.success(spectrum) }
                     }
                 }
                 "getSpectrum" -> {

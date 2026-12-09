@@ -66,31 +66,64 @@ const losslessFormats = {'FLAC', 'WAV', 'ALAC', 'AIFF', 'AIF', 'APE', 'WV'};
 
 String _khz(double hz) => '${(hz / 1000).toStringAsFixed(1)} kHz';
 
+/// What a file's spectrum says about it.
+enum SpectrumQuality {
+  /// Sound reaches the top of what the file can hold.
+  fullRange,
+
+  /// A high sample rate with only CD-quality sound in it.
+  upsampled,
+
+  /// A lossless file with a lossy encoder's cut-off.
+  fromLossy,
+
+  /// A lossy file, cut off as its format does.
+  lossy,
+}
+
+/// Sorts a [cutoffHz] in a file of [sampleRate] and [format].
+SpectrumQuality spectrumQualityOf(
+  String format,
+  double cutoffHz,
+  int sampleRate,
+) {
+  final nyquist = sampleRate / 2;
+  final fullRange =
+      cutoffHz >= (nyquist * 0.95 < 20500 ? nyquist * 0.95 : 20500);
+  if (fullRange && sampleRate > 48000 && cutoffHz <= 22500) {
+    return SpectrumQuality.upsampled;
+  }
+  if (fullRange) return SpectrumQuality.fullRange;
+  return losslessFormats.contains(format.toUpperCase())
+      ? SpectrumQuality.fromLossy
+      : SpectrumQuality.lossy;
+}
+
 /// A plain sentence on what [spectrum] says about a [format] file.
 String spectrumVerdict(String format, Spectrum spectrum) {
   final cutoff = spectrum.cutoffHz;
   final nyquist = spectrum.nyquist;
   final lossless = losslessFormats.contains(format.toUpperCase());
-  final fullRange = cutoff >= (nyquist * 0.95 < 20500 ? nyquist * 0.95 : 20500);
+  final quality = spectrumQualityOf(format, cutoff, spectrum.sampleRate);
   final bitrate = cutoff <= 16500
       ? 'about 128 kbps'
       : cutoff <= 19500
       ? 'about 192 kbps'
       : '256 to 320 kbps';
 
-  if (fullRange && spectrum.sampleRate > 48000 && cutoff <= 22500) {
+  if (quality == SpectrumQuality.upsampled) {
     return 'Sound stops at ${_khz(cutoff)}, though this file could hold up to '
         '${_khz(nyquist)}. It was probably made from CD-quality audio, so the '
         'high sample rate adds nothing.';
   }
-  if (fullRange) {
+  if (quality == SpectrumQuality.fullRange) {
     return lossless
         ? 'Sound reaches ${_khz(cutoff)}: the full range. This looks like a '
               'real lossless file.'
         : 'Sound reaches ${_khz(cutoff)}: the full range, so this is '
               'high-quality $format.';
   }
-  if (lossless) {
+  if (quality == SpectrumQuality.fromLossy) {
     return 'Sound stops at ${_khz(cutoff)}. A real $format reaches '
         '${_khz(nyquist)}, so this was probably made from a lossy file such '
         'as an MP3 at $bitrate. It sounds no better than that file.';
