@@ -44,6 +44,7 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 - Downloaded lyrics are saved as `Song.lrc` and translations as `Song.en.lrc` next to the song, so each song is fetched or translated once and other players can use the files. This needs the lyrics folder (Settings → Lyrics folder) to be your music folder, for example `Music`, picked with write access; a folder picked before this showed as "read only" and must be picked again. Without one, they are kept in the app's storage.
 - For missing or wrong artwork, open a song's ⋮ → **More** and tap **Download cover art**. It looks the album up on [MusicBrainz](https://musicbrainz.org) by album and artist, and by the song's title, then shows the matching front covers from the [Cover Art Archive](https://coverartarchive.org) to pick from. Only the album, title and artist are sent, and only when you tap. The picked cover is saved as `Song.jpg` for every song of that album, in the same place as downloaded lyrics, and shows instead of the art inside the file: in the app, the playback notification and the home-screen widget. **Remove downloaded cover** in the same menu deletes those files again.
 - **Write lyrics and cover into file** (a song's ⋮ → **More**, Android 11 and newer) puts its lyrics and downloaded cover into the file's own tags, so other players and devices see them. Android asks once before the file is changed. The edit is made on a copy first, and the song is only overwritten once that copy reads back correctly. Tags are written with [jaudiotagger](https://bitbucket.org/ijabz/jaudiotagger) (LGPL).
+- **Audio spectrum** (a song's ⋮ → **More**, Android) shows how loud each frequency is across the whole song, like Spek, with the format, sample rate, bit depth and bitrate. MP3, AAC and Opus cut off the highest sounds, so the app marks where the sound stops and says what that means: a real lossless file reaches the top, a FLAC made from an MP3 stops at the MP3's cut-off, and a 96 kHz file with only CD-quality sound is called out. **Compare** puts another file next to it, with other files of the same song listed first, so a FLAC and an MP3 of one song can be seen side by side. The song is decoded on the phone and the result is cached.
 - The playback notification shows each song's cover.
 - In landscape, Now Playing shows the player on the left and lyrics on the right.
 
@@ -208,6 +209,7 @@ Themes in the "Get more themes" screen come from [`themes/catalog.json`](themes/
 | `lib/smart_playlists.dart` | Smart playlists and the genre-mix ranking |
 | `lib/smart_shuffle.dart` | Smart shuffle settings and ordering |
 | `lib/theme.dart`, `lib/downloads.dart` | Themes and fonts, plus downloading them, lyrics from LRCLIB and covers from MusicBrainz |
+| `lib/spectrum.dart`, `lib/spectrum_page.dart` | Audio spectrum: cut-off detection, verdicts and the compare page |
 | `lib/theme_editor_page.dart` | Create theme page, color wheel and Google Fonts picker |
 | `lib/listening_history.dart`, `lib/stats_page.dart` | Play history and stats |
 | `android/app/src/main/kotlin/` | MediaStore scanning, extra folders, lyrics and cover files, and widgets |

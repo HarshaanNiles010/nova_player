@@ -61,8 +61,10 @@ void main() {
     // Yellow is light, so its text turns black.
     expect(seen.colorScheme.onSurface, Colors.black);
     expect(
-      ThemedPart.styleOf(tester.element(find.byType(SizedBox)), ThemePart.lyrics)
-          ?.font,
+      ThemedPart.styleOf(
+        tester.element(find.byType(SizedBox)),
+        ThemePart.lyrics,
+      )?.font,
       'Inter',
     );
   });
