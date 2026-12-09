@@ -15,6 +15,7 @@ import 'backup.dart';
 import 'downloads.dart';
 import 'duplicates.dart';
 import 'duplicates_page.dart';
+import 'advanced_eq.dart';
 import 'equalizer_page.dart';
 import 'fast_scroller.dart';
 import 'group_by.dart';
@@ -247,7 +248,7 @@ class _MusicHomePageState extends State<MusicHomePage>
     _sort = await _settings.loadSongSort();
     if (_sort == SongSort.mostPlayed) _plays = await _loadPlays();
     _hidden = await _settings.loadHidden();
-    unawaited(restoreEqualizer(_player.equalizer));
+    unawaited(restoreEqualizer(_player.equalizer, _player.player));
     await _loadLibrary(quick: true);
     unawaited(_checkFolders());
   }
@@ -6199,7 +6200,13 @@ class _SettingsPageState extends State<SettingsPage> {
             ListTile(
               leading: const Icon(Icons.equalizer_rounded),
               title: const Text('Equalizer'),
-              subtitle: Text(equalizer.enabled ? 'On' : 'Off'),
+              subtitle: Text(
+                !AdvancedEq.instance.on
+                    ? 'Off'
+                    : AdvancedEq.instance.mode == EqMode.basic
+                    ? 'Basic'
+                    : 'Advanced, ${AdvancedEq.instance.bandCount} bands',
+              ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () async {
                 await Navigator.of(context).push(

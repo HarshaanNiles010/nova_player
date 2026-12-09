@@ -30,7 +30,10 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 - Queued songs stay put when you shuffle (in the app, or from a car or Bluetooth device), jump to another song, or close the app.
 - Reopening the app brings back the last song, paused where you left it, with shuffle as you left it.
 - Sleep timer: pause after 15 to 60 minutes or at the end of the song, fading out over the last 10 seconds.
-- Equalizer in Settings: one slider per band your phone offers, with Flat, Bass, Treble and Vocal presets. It is remembered across restarts.
+- Equalizer in Settings, with two modes and one on/off switch:
+  - **Basic**: one slider per band your phone offers (usually 5).
+  - **Advanced** (Android 9 and newer): a graphic equalizer with 10 octave bands or 31 third-octave bands, ±15 dB in half-dB steps, a curve of what you set, a preamp, and **Prevent clipping**, which lowers the volume by your biggest boost so it doesn't distort; a limiter catches any peaks left. Save your own presets (they carry over between 10 and 31 bands); long-press one to delete it. Double-tap a band to reset it. Built on Android's DynamicsProcessing effect.
+  - Presets for both: Flat, Bass, Bass reducer, Treble, Treble reducer, Vocal, Rock, Pop, Jazz, Classical, Electronic, Acoustic, Spoken word and Loudness. Everything is remembered across restarts.
 - Gapless playback between songs in the same format (sample rate and channels); a format change can leave a short gap.
 - A waveform seek bar on Now Playing, with the file's format, bit depth, sample rate and bitrate above it. The waveform is the song's real loudness: the phone decodes the file once, in parallel segments, and keeps the 72 bars (72 bytes per song), so later opens are instant.
 - Speed (0.5–2×), pitch and skip silence, from the speed button on Now Playing. They are remembered across restarts.
