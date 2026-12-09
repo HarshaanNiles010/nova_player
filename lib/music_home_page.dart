@@ -40,6 +40,7 @@ import 'song.dart';
 import 'song_sort.dart';
 import 'stats_page.dart';
 import 'theme.dart';
+import 'spectrum_page.dart';
 import 'theme_editor_page.dart';
 import 'translation_models_page.dart';
 import 'waveform.dart';
@@ -4889,6 +4890,23 @@ Future<void> showSongActions(
                   ).then((message) => message == null ? null : notify(message));
                 },
               ),
+              if (Theme.of(context).platform == TargetPlatform.android)
+                ListTile(
+                  leading: const Icon(Icons.graphic_eq_rounded),
+                  title: const Text('Audio spectrum'),
+                  subtitle: const Text(
+                    'See its real quality, or compare files',
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            SpectrumPage(song: song, library: player.library),
+                      ),
+                    );
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.image_search_rounded),
                 title: const Text('Download cover art'),
