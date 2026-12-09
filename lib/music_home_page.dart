@@ -41,7 +41,10 @@ import 'song.dart';
 import 'song_sort.dart';
 import 'stats_page.dart';
 import 'theme.dart';
+import 'quality_scan.dart';
+import 'quality_scan_page.dart';
 import 'queues.dart';
+import 'spectrum.dart';
 import 'spectrum_page.dart';
 import 'theme_editor_page.dart';
 import 'translation_models_page.dart';
@@ -5914,6 +5917,7 @@ class _SettingsPageState extends State<SettingsPage> {
     });
     _refreshBackup();
     _refreshFolders();
+    QualityScan.instance.load();
   }
 
   Future<void> _refreshBackup() async {
@@ -6238,6 +6242,39 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: const Text('Replace everything with a saved backup'),
             onTap: _restore,
           ),
+          if (Theme.of(context).platform == TargetPlatform.android)
+            ListenableBuilder(
+              listenable: QualityScan.instance,
+              builder: (context, _) {
+                final scan = QualityScan.instance;
+                final suspect = [
+                  for (final song in QualityScan.losslessFiles(
+                    widget.player.library,
+                  ))
+                    if (scan.qualityOf(song) case SpectrumQuality.fromLossy)
+                      song,
+                ].length;
+                return ListTile(
+                  leading: const Icon(Icons.verified_outlined),
+                  title: const Text('Library quality scan'),
+                  subtitle: Text(
+                    scan.running
+                        ? 'Scanning: ${scan.done} of ${scan.total}'
+                        : scan.results.isEmpty
+                        ? 'Find FLACs that were made from MP3s'
+                        : '${scan.results.length} files checked · '
+                              '$suspect probably from a lossy file',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          QualityScanPage(library: widget.player.library),
+                    ),
+                  ),
+                );
+              },
+            ),
           ListTile(
             leading: const Icon(Icons.content_copy_rounded),
             title: const Text('Duplicates'),
