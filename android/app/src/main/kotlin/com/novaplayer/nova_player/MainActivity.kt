@@ -35,6 +35,8 @@ class MainActivity : AudioServiceActivity() {
     private val lrcFolder by lazy { LrcFolder(this) }
     private val backupFolder by lazy { BackupFolder(this) }
     private val bitPerfect by lazy { BitPerfect(this) }
+    @delegate:androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
+    private val advancedEq by lazy { AdvancedEq() }
     private var pendingBackupFolderResult: MethodChannel.Result? = null
     private val musicFolders by lazy { MusicFolders(this) }
     private var pendingMusicFolderResult: MethodChannel.Result? = null
@@ -286,6 +288,24 @@ class MainActivity : AudioServiceActivity() {
                 "pickLyricsFolder" -> pickLyricsFolder(result)
                 "getBackupFolder" -> result.success(backupFolder.displayName())
                 "bitPerfectSupported" -> result.success(bitPerfect.supported)
+                "setAdvancedEq" -> if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                    result.success(false)
+                } else {
+                    try {
+                        advancedEq.apply(
+                            call.argument<Boolean>("enabled") ?: false,
+                            call.argument<Int>("session") ?: 0,
+                            call.argument<List<Double>>("cutoffs").orEmpty(),
+                            call.argument<List<Double>>("gains").orEmpty(),
+                            call.argument<Double>("preamp") ?: 0.0,
+                        )
+                        result.success(true)
+                    } catch (error: Exception) {
+                        // Another app can hold the session's effects, or the session is gone.
+                        advancedEq.release()
+                        result.error("EQ", error.message, null)
+                    }
+                }
                 "setBitPerfect" -> result.success(
                     bitPerfect.set(
                         call.argument<Boolean>("enabled") ?: false,
