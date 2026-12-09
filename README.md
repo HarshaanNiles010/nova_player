@@ -59,9 +59,6 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 **Endless play**
 - Settings → **Endless play** (off until you turn it on): when a list is about to end, Nova adds songs like the last ones you played, by the same artist or album, the same genres or a similar year, and keeps going. Songs you play to the end come up more, songs you skip less, and nothing just played comes back. Repeat and audiobooks are left alone.
 
-**ListenBrainz**
-- Settings → **ListenBrainz**: paste your user token from [listenbrainz.org](https://listenbrainz.org/settings/) and Nova sends what you listen to, plus what is playing now. A listen counts after half the song or 4 minutes, ListenBrainz's own rule. Listens wait on the phone while offline and are sent later, so none are lost. The token stays on the phone: it is never put in backups, and restoring a backup keeps it.
-
 **Queues**
 - Up to 20 queues, Musicolet style. A song's ⋮ → **Play in a new queue** starts one; the queue you were in keeps its songs, the song it was on and the spot in it. Switch with the chips at the top of the Queue sheet; long-press a chip to rename or delete that queue. Queues come back after a restart, each in its own order.
 

@@ -42,7 +42,6 @@ import 'song_sort.dart';
 import 'stats_page.dart';
 import 'theme.dart';
 import 'queues.dart';
-import 'scrobbler.dart';
 import 'spectrum_page.dart';
 import 'theme_editor_page.dart';
 import 'translation_models_page.dart';
@@ -211,7 +210,6 @@ class _MusicHomePageState extends State<MusicHomePage>
     // first loads or the player empties.
     _player.addListener(_songPresenceChanged);
     _initialize();
-    unawaited(Scrobbler.instance.load());
     // Later, so it never slows the start; errors only mean no backup this time.
     Future.delayed(
       const Duration(seconds: 20),
@@ -5946,26 +5944,6 @@ class _SettingsPageState extends State<SettingsPage> {
     await _refreshBackup();
   }
 
-  Future<void> _connectListenBrainz() async {
-    final token = await showDialog<String>(
-      context: context,
-      builder: (_) => const _TokenDialog(),
-    );
-    if (token == null) return;
-    if (token.trim().isEmpty) return _notify('Paste your token first.');
-    _notify('Checking with ListenBrainz...');
-    try {
-      final user = await Scrobbler.instance.connect(token);
-      _notify(
-        user == null
-            ? 'ListenBrainz did not accept that token. Copy it again.'
-            : 'Connected as $user. Listens count after half a song or 4 minutes.',
-      );
-    } catch (_) {
-      _notify('Could not reach ListenBrainz. Check your connection.');
-    }
-  }
-
   Future<void> _stopAutoBackup() async {
     await MusicLibrary().clearBackupFolder();
     await _refreshBackup();
@@ -6282,30 +6260,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     icon: const Icon(Icons.close_rounded),
                   ),
             onTap: _pickLyricsFolder,
-          ),
-          ListenableBuilder(
-            listenable: Scrobbler.instance,
-            builder: (context, _) {
-              final scrobbler = Scrobbler.instance;
-              return ListTile(
-                leading: const Icon(Icons.podcasts_rounded),
-                title: const Text('ListenBrainz'),
-                subtitle: Text(
-                  scrobbler.user == null
-                      ? 'Off. Send what you listen to to your ListenBrainz profile'
-                      : 'Sending listens as ${scrobbler.user}'
-                            '${scrobbler.waiting == 0 ? '' : ' · ${scrobbler.waiting} waiting to send'}',
-                ),
-                trailing: scrobbler.user == null
-                    ? const Icon(Icons.chevron_right_rounded)
-                    : IconButton(
-                        tooltip: 'Stop sending listens',
-                        onPressed: scrobbler.disconnect,
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                onTap: scrobbler.user == null ? _connectListenBrainz : null,
-              );
-            },
           ),
           FutureBuilder(
             future: _bitPerfectSupported,
@@ -7194,57 +7148,6 @@ class _QueueChips extends StatelessWidget {
         ),
       );
     },
-  );
-}
-
-class _TokenDialog extends StatefulWidget {
-  const _TokenDialog();
-
-  @override
-  State<_TokenDialog> createState() => _TokenDialogState();
-}
-
-class _TokenDialogState extends State<_TokenDialog> {
-  final _token = TextEditingController();
-
-  @override
-  void dispose() {
-    _token.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Connect ListenBrainz'),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Copy your user token from listenbrainz.org → your name → '
-          'Settings, and paste it here. It stays on this phone and is never '
-          'put in backups.',
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _token,
-          autofocus: true,
-          obscureText: true,
-          decoration: const InputDecoration(hintText: 'User token'),
-          onSubmitted: (value) => Navigator.pop(context, value),
-        ),
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, _token.text),
-        child: const Text('Connect'),
-      ),
-    ],
   );
 }
 

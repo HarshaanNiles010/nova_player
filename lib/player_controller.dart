@@ -13,7 +13,6 @@ import 'listening_history.dart';
 import 'music_library.dart';
 import 'queue_mode.dart';
 import 'replay_gain.dart';
-import 'scrobbler.dart';
 import 'smart_shuffle.dart';
 import 'song.dart';
 
@@ -687,7 +686,6 @@ class PlayerController extends ChangeNotifier {
       _listenStart = DateTime.now();
       _listenSource = playSource;
       _listenShuffled = shuffleEnabled;
-      unawaited(Scrobbler.instance.nowPlaying(song));
     }
     _syncListenClock();
   }
@@ -740,7 +738,6 @@ class PlayerController extends ChangeNotifier {
       unawaited(_history.append(record));
       if (smartShuffle.enabled) _shuffleHistory.add(record);
       if (endlessPlay) _endlessHistory.add(record);
-      unawaited(Scrobbler.instance.listened(record));
     }
     unawaited(_history.savePending(null));
   }
