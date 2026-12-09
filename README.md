@@ -88,8 +88,23 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 
 **Also**
 - Back up playlists, smart playlists, favourites, settings and listening stats to one file, and restore them on a new phone or after a reinstall.
+- **Automatic backups** (Settings): pick a folder once, ideally on the SD card, and Nova saves a backup there every week as `nova-auto-backup-<date>.json`, keeping the newest five. Only those automatic files are ever removed.
 - A duplicate finder in Settings: the same song in several files (title, artist and length match, ignoring tags like "(Remastered)"), best copy first. Hide the extra copies from the library without deleting anything. Group and sort the list like the library (by artist, album, genre, year or format; by recently added, longest or most played), with the same fast-scroll bar.
 - Listening stats, with a year in review: your top song, artist, album and genre of any year as swipeable slides, ending in a card you can share (the ✨ button on Your Stats).
+- Your Stats also shows, for this month, this year, all time or any dates you pick:
+  - streaks: days in a row with music now, and your longest run
+  - a listening calendar of the last year, one square per day; tap a day to see what you played
+  - when you listen, as weekday by hour
+  - minutes month by month, and how this month compares with the same days last month
+  - new music vs favourites, and the artists you found in that time
+  - on repeat: songs played most within one week
+  - most skipped songs, and how much of each you usually hear
+  - sessions: how many, their average length and your longest (a break of over 15 minutes starts a new one)
+  - sound quality: listening by file format, and how much was lossless
+  - how you listen: library, albums and artists, playlists or smart playlists, and how much on shuffle (kept from December 2026 on)
+  - milestones for plays, hours and songs, with dates and progress to the next
+- Tap an artist in Your Stats, or the stats button on an artist's page, for their minutes, plays, first and last listen, your top songs by them and how much of their songs you have heard.
+- The table button on Your Stats exports your whole listening history as a CSV file for a spreadsheet.
 - Home-screen widgets in two sizes.
 
 ## Download
@@ -211,7 +226,7 @@ Themes in the "Get more themes" screen come from [`themes/catalog.json`](themes/
 | `lib/theme.dart`, `lib/downloads.dart` | Themes and fonts, plus downloading them, lyrics from LRCLIB and covers from MusicBrainz |
 | `lib/spectrum.dart`, `lib/spectrum_page.dart` | Audio spectrum: cut-off detection, verdicts and the compare page |
 | `lib/theme_editor_page.dart` | Create theme page, color wheel and Google Fonts picker |
-| `lib/listening_history.dart`, `lib/stats_page.dart` | Play history and stats |
+| `lib/listening_history.dart`, `lib/stats_page.dart`, `lib/stats_insights.dart` | Play history, stats and the deeper looks at it |
 | `android/app/src/main/kotlin/` | MediaStore scanning, extra folders, lyrics and cover files, and widgets |
 | `ios/Runner/AppDelegate.swift` | iPhone library scan, picked folders, artwork, lyrics and file picker |
 | `themes/catalog.json` | Downloadable themes |
