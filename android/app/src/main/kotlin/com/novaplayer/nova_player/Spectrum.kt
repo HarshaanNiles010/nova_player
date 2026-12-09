@@ -23,6 +23,15 @@ object Spectrum {
     private val cores = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
     private val segmentPool = Executors.newFixedThreadPool(cores)
 
+    /** The library scan's own threads: two songs × three slices at once. */
+    private val scanPool = Executors.newFixedThreadPool(
+        Runtime.getRuntime().availableProcessors().coerceIn(2, 6),
+    )
+
+    /** cos and sin of 2πk/[FFT_SIZE], worked out once rather than per butterfly. */
+    private val cosTable = DoubleArray(FFT_SIZE / 2) { cos(2 * PI * it / FFT_SIZE) }
+    private val sinTable = DoubleArray(FFT_SIZE / 2) { sin(2 * PI * it / FFT_SIZE) }
+
     /**
      * sampleRate, columns (time), rows (frequency, row 0 = 0 Hz up to half the
      * sample rate) and data: columns × rows levels, 0 = 120 dB below the loudest.
@@ -53,11 +62,11 @@ object Spectrum {
      * the song, for scanning a whole library: a lossy cut-off runs through the
      * whole song, so slices find it. Same shape as [analyse], not cached.
      */
-    fun sampled(context: Context, uri: Uri, windows: Int = 3, seconds: Int = 8): Map<String, Any>? {
+    fun sampled(context: Context, uri: Uri, windows: Int = 3, seconds: Int = 4): Map<String, Any>? {
         val durationUs = PcmDecoder.durationUs(context, uri) ?: return null
         val perWindow = 8
         val lengthUs = minOf(seconds * 1_000_000L, durationUs / windows).coerceAtLeast(1)
-        val parts = segmentPool.invokeAll((0 until windows).map { i ->
+        val parts = scanPool.invokeAll((0 until windows).map { i ->
             Callable {
                 // Slices centred at 1/4, 2/4, 3/4 of the song (for 3 windows).
                 val start = (durationUs * (i + 1) / (windows + 1) - lengthUs / 2).coerceAtLeast(0)
@@ -160,13 +169,16 @@ object Spectrum {
                 im[i] = im[j].also { im[j] = im[i] }
             }
         }
+        // Twiddles from the tables when [re] is FFT_SIZE long; worked out otherwise.
+        val tabled = n == FFT_SIZE
         var len = 2
         while (len <= n) {
             val angle = -2 * PI / len
+            val stride = n / len
             for (start in 0 until n step len) {
                 for (k in 0 until len / 2) {
-                    val wr = cos(angle * k)
-                    val wi = sin(angle * k)
+                    val wr = if (tabled) cosTable[k * stride] else cos(angle * k)
+                    val wi = if (tabled) -sinTable[k * stride] else sin(angle * k)
                     val a = start + k
                     val b = a + len / 2
                     val tr = re[b] * wr - im[b] * wi

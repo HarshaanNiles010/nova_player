@@ -59,7 +59,8 @@ class MainActivity : AudioServiceActivity() {
     private val songInfoExecutor = Executors.newSingleThreadExecutor()
     // One song at a time; Waveform splits each song across its own threads.
     private val waveformExecutor = newestFirstExecutor(1)
-    private val scanExecutor = Executors.newSingleThreadExecutor()
+    // Two songs at a time; the scan keeps two requests in flight.
+    private val scanExecutor = Executors.newFixedThreadPool(2)
 
     private fun newestFirstExecutor(threads: Int) = ThreadPoolExecutor(
         threads, threads, 0, TimeUnit.MILLISECONDS,
@@ -74,6 +75,28 @@ class MainActivity : AudioServiceActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "com.novaplayer/visualizer"
         ).setStreamHandler(AudioVisualizer())
+        val scan = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.novaplayer/scan")
+        ScanService.onStop = { runOnUiThread { scan.invokeMethod("stop", null) } }
+        scan.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "show" -> {
+                    runCatching {
+                        ScanService.show(
+                            this,
+                            call.argument<String>("text").orEmpty(),
+                            call.argument<Int>("done") ?: 0,
+                            call.argument<Int>("total") ?: 0,
+                        )
+                    }
+                    result.success(null)
+                }
+                "hide" -> {
+                    ScanService.hide(this)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.novaplayer/music_library"

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'music_library.dart';
@@ -109,51 +110,93 @@ class QualityScan extends ChangeNotifier {
     total = todo.length;
     _started = DateTime.now();
     notifyListeners();
+    _service.setMethodCallHandler((call) async {
+      if (call.method == 'stop') stop();
+    });
+    await _notify(force: true);
     try {
-      for (final song in todo) {
-        if (_stop) break;
-        current = song;
-        notifyListeners();
-        Spectrum? spectrum;
-        try {
-          spectrum = await MusicLibrary.quickSpectrum(song)
-              .timeout(const Duration(minutes: 1));
-          // Slices of loud passages can make a steep natural roll-off look
-          // like an encoder's cut-off. A flagged file gets the full spectrum,
-          // the same one its Audio spectrum page shows, and that decides.
-          if (spectrum != null &&
-              spectrumQualityOf(
-                    song.format,
-                    spectrum.cutoffHz,
-                    spectrum.sampleRate,
-                  ) !=
-                  SpectrumQuality.fullRange) {
-            spectrum = await MusicLibrary.spectrum(
-              song,
-              remember: false,
-            ).timeout(const Duration(minutes: 2));
-          }
-        } catch (_) {
-          spectrum = null;
+      // Two songs in flight keep more of the phone's cores busy.
+      var next = 0;
+      Future<void> worker() async {
+        while (!_stop && next < todo.length) {
+          await _check(todo[next++]);
         }
-        results[scanKey(song)] = spectrum == null
-            ? (cutoffHz: -1, sampleRate: 0)
-            : (
-                cutoffHz: spectrum.cutoffHz.round(),
-                sampleRate: spectrum.sampleRate,
-              );
-        done++;
-        // Saved as it goes, so a stop or a closed app keeps what was found.
-        if (done % 20 == 0) await _save();
-        notifyListeners();
       }
+
+      await Future.wait([worker(), worker()]);
     } finally {
       running = false;
       current = null;
+      await _hide();
       await _save();
       notifyListeners();
     }
   }
 
+  Future<void> _check(Song song) async {
+    current = song;
+    notifyListeners();
+    Spectrum? spectrum;
+    try {
+      spectrum = await MusicLibrary.quickSpectrum(song)
+          .timeout(const Duration(minutes: 1));
+      // Slices of loud passages can make a steep natural roll-off look
+      // like an encoder's cut-off. A flagged file gets the full spectrum,
+      // the same one its Audio spectrum page shows, and that decides.
+      if (spectrum != null &&
+          spectrumQualityOf(
+                song.format,
+                spectrum.cutoffHz,
+                spectrum.sampleRate,
+              ) !=
+              SpectrumQuality.fullRange) {
+        spectrum = await MusicLibrary.spectrum(
+          song,
+          remember: false,
+        ).timeout(const Duration(minutes: 2));
+      }
+    } catch (_) {
+      spectrum = null;
+    }
+    results[scanKey(song)] = spectrum == null
+        ? (cutoffHz: -1, sampleRate: 0)
+        : (
+            cutoffHz: spectrum.cutoffHz.round(),
+            sampleRate: spectrum.sampleRate,
+          );
+    done++;
+    unawaited(_notify());
+    // Saved as it goes, so a stop or a closed app keeps what was found.
+    if (done % 20 == 0) await _save();
+    notifyListeners();
+  }
+
   void stop() => _stop = true;
+
+  // The notification that keeps Nova running while it scans (Android).
+  static const _service = MethodChannel('com.novaplayer/scan');
+  DateTime _shown = DateTime(0);
+
+  Future<void> _notify({bool force = false}) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final now = DateTime.now();
+    if (!force && now.difference(_shown) < const Duration(seconds: 2)) return;
+    _shown = now;
+    try {
+      await _service.invokeMethod<void>('show', {
+        'text': current == null ? 'Starting...' : 'Checking ${current!.title}',
+        'done': done,
+        'total': total,
+      });
+    } catch (_) {
+      // No service (tests, other platforms): the scan runs the same.
+    }
+  }
+
+  Future<void> _hide() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _service.invokeMethod<void>('hide');
+    } catch (_) {}
+  }
 }
