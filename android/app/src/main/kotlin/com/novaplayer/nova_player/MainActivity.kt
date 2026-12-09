@@ -34,6 +34,7 @@ class MainActivity : AudioServiceActivity() {
     private var pendingFolderResult: MethodChannel.Result? = null
     private val lrcFolder by lazy { LrcFolder(this) }
     private val backupFolder by lazy { BackupFolder(this) }
+    private val bitPerfect by lazy { BitPerfect(this) }
     private var pendingBackupFolderResult: MethodChannel.Result? = null
     private val musicFolders by lazy { MusicFolders(this) }
     private var pendingMusicFolderResult: MethodChannel.Result? = null
@@ -284,6 +285,14 @@ class MainActivity : AudioServiceActivity() {
                 }
                 "pickLyricsFolder" -> pickLyricsFolder(result)
                 "getBackupFolder" -> result.success(backupFolder.displayName())
+                "bitPerfectSupported" -> result.success(bitPerfect.supported)
+                "setBitPerfect" -> result.success(
+                    bitPerfect.set(
+                        call.argument<Boolean>("enabled") ?: false,
+                        call.argument<Int>("sampleRate") ?: 0,
+                        call.argument<Int>("bits") ?: 0,
+                    )
+                )
                 "pickBackupFolder" -> {
                     if (pendingBackupFolderResult != null) {
                         result.error("REQUEST_IN_PROGRESS", "Folder picker already open", null)

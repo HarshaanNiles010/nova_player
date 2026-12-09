@@ -242,6 +242,7 @@ class _MusicHomePageState extends State<MusicHomePage>
     await _player.setLevelling(_levelling);
     await _player.setSmartShuffle(await _settings.loadSmartShuffle());
     await _player.setEndlessPlay(await _settings.loadEndlessPlay());
+    if (await _settings.loadBitPerfect()) await _player.setBitPerfect(true);
     _groupBy = await _settings.loadGroupBy();
     _sort = await _settings.loadSongSort();
     if (_sort == SongSort.mostPlayed) _plays = await _loadPlays();
@@ -482,6 +483,11 @@ class _MusicHomePageState extends State<MusicHomePage>
             _levelling = mode;
             await _settings.saveLevelling(mode);
             await _player.setLevelling(mode);
+          },
+          player: _player,
+          onBitPerfectChanged: (on) async {
+            await _settings.saveBitPerfect(on);
+            await _player.setBitPerfect(on);
           },
           initialEndless: _player.endlessPlay,
           onEndlessChanged: (on) async {
@@ -5803,6 +5809,8 @@ class SettingsPage extends StatefulWidget {
     required this.onSmartShuffleChanged,
     required this.initialEndless,
     required this.onEndlessChanged,
+    required this.player,
+    required this.onBitPerfectChanged,
     required this.onReload,
     required this.onFindDuplicates,
     required this.equalizer,
@@ -5818,6 +5826,8 @@ class SettingsPage extends StatefulWidget {
   final Future<void> Function(SmartShuffle shuffle) onSmartShuffleChanged;
   final bool initialEndless;
   final Future<void> Function(bool on) onEndlessChanged;
+  final PlayerController player;
+  final Future<void> Function(bool on) onBitPerfectChanged;
 
   /// Reloads the library on the home screen.
   final Future<void> Function() onReload;
@@ -5834,6 +5844,59 @@ class _SettingsPageState extends State<SettingsPage> {
   late LevellingMode _levelling;
   late SmartShuffle _smartShuffle;
   late bool _endless = widget.initialEndless;
+  late bool _bitPerfect = widget.player.bitPerfect;
+  late final Future<bool> _bitPerfectSupported =
+      MusicLibrary.bitPerfectSupported().catchError((Object _) => false);
+
+  Future<void> _toggleBitPerfect(bool on) async {
+    if (on) {
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          icon: const Icon(Icons.volume_up_rounded),
+          title: const Text('Turn down your DAC first'),
+          content: const Text(
+            'Bit-perfect output sends music to your USB DAC untouched, so '
+            "the phone's volume no longer makes it quieter. If your DAC or "
+            'headphones have no volume control of their own, it plays at full '
+            'volume. Take your headphones off or turn the DAC down before '
+            'you press play.\n\n'
+            'Other apps are silent while Nova plays this way, and the '
+            'equalizer and volume levelling may not apply.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Turn on'),
+            ),
+          ],
+        ),
+      );
+      if (sure != true) return;
+    }
+    setState(() => _bitPerfect = on);
+    await widget.onBitPerfectChanged(on);
+  }
+
+  String _bitPerfectDetail(Map<String, Object?> status) {
+    if (!_bitPerfect) {
+      return 'Off. Sends each song to a USB DAC exactly as it is';
+    }
+    if (status['active'] == true) {
+      final khz = ((status['sampleRate'] as int? ?? 0) / 1000).toStringAsFixed(
+        1,
+      );
+      return 'Bit-perfect to ${status['device']}: $khz kHz / '
+          '${status['encoding']}';
+    }
+    return (status['reason'] as String?) ??
+        'On. Plays bit-perfect when a USB DAC is connected';
+  }
+
   String? _lyricsFolder;
   String? _backupFolder;
   DateTime? _lastBackup;
@@ -6236,6 +6299,21 @@ class _SettingsPageState extends State<SettingsPage> {
                 onTap: scrobbler.user == null ? _connectListenBrainz : null,
               );
             },
+          ),
+          FutureBuilder(
+            future: _bitPerfectSupported,
+            builder: (context, supported) => supported.data != true
+                ? const SizedBox.shrink()
+                : ValueListenableBuilder(
+                    valueListenable: widget.player.bitPerfectStatus,
+                    builder: (context, status, _) => SwitchListTile(
+                      secondary: const Icon(Icons.usb_rounded),
+                      title: const Text('Bit-perfect USB output'),
+                      subtitle: Text(_bitPerfectDetail(status)),
+                      value: _bitPerfect,
+                      onChanged: _toggleBitPerfect,
+                    ),
+                  ),
           ),
           SwitchListTile(
             secondary: const Icon(Icons.all_inclusive_rounded),

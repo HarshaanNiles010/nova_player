@@ -133,6 +133,44 @@ class PlayerController extends ChangeNotifier {
   bool shuffleEnabled = false;
   SmartShuffle smartShuffle = const SmartShuffle();
 
+  /// Bit-perfect USB output; what Android set up for the playing song.
+  bool bitPerfect = false;
+  final bitPerfectStatus = ValueNotifier<Map<String, Object?>>(const {});
+  String? _bitPerfectSong;
+
+  Future<void> setBitPerfect(bool on) async {
+    bitPerfect = on;
+    _bitPerfectSong = null;
+    await _applyBitPerfect();
+  }
+
+  /// Matches the DAC to the playing song's sample rate and bit depth.
+  Future<void> _applyBitPerfect() async {
+    if (!bitPerfect) {
+      if (_bitPerfectSong != '') {
+        _bitPerfectSong = '';
+        bitPerfectStatus.value = await MusicLibrary.setBitPerfect(
+          enabled: false,
+        ).catchError((Object _) => const <String, Object?>{});
+      }
+      return;
+    }
+    final song = currentSong;
+    if (song == null || song.id == _bitPerfectSong) return;
+    _bitPerfectSong = song.id;
+    final info = await MusicLibrary().loadAudioInfo(song);
+    if (song.id != _bitPerfectSong) return; // moved on meanwhile
+    bitPerfectStatus.value = await MusicLibrary.setBitPerfect(
+      enabled: true,
+      sampleRate: info['sampleRate'] as int? ?? 44100,
+      // Lossy files report no depth; their decoders give 16-bit.
+      bits: switch (info['bits']) {
+        final int bits when bits > 0 => bits,
+        _ => 16,
+      },
+    ).catchError((Object _) => const <String, Object?>{});
+  }
+
   /// Adds similar songs as the list runs out; off by default.
   bool endlessPlay = false;
   bool _extending = false;
@@ -729,6 +767,7 @@ class PlayerController extends ChangeNotifier {
   void _onIndexChanged(int? index) {
     _trackListening();
     unawaited(_applyLevel());
+    unawaited(_applyBitPerfect());
     if (_rearranging == null &&
         index != null &&
         index >= _activeSequence.length - 3 &&

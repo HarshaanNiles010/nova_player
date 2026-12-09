@@ -267,6 +267,24 @@ class MusicLibrary {
           .catchError((Object _) => null)
           .then((info) => info ?? const {});
 
+  static Future<bool> bitPerfectSupported() async =>
+      defaultTargetPlatform == TargetPlatform.android &&
+      (await _channel.invokeMethod<bool>('bitPerfectSupported') ?? false);
+
+  /// Asks for bit-perfect USB output at this format, or turns it off;
+  /// returns what Android set up (active, device, sampleRate, encoding, reason).
+  static Future<Map<String, Object?>> setBitPerfect({
+    required bool enabled,
+    int sampleRate = 0,
+    int bits = 0,
+  }) async =>
+      await _channel.invokeMapMethod<String, Object?>('setBitPerfect', {
+        'enabled': enabled,
+        'sampleRate': sampleRate,
+        'bits': bits,
+      }) ??
+      const {};
+
   /// The folder automatic backups go to, or null when they are off.
   Future<String?> backupFolder() =>
       _channel.invokeMethod<String>('getBackupFolder');

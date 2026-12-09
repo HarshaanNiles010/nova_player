@@ -15,6 +15,7 @@ import 'song_sort.dart';
 class SettingsStore {
   static const _queueModeKey = 'queue_mode';
   static const _endlessKey = 'endless_play';
+  static const _bitPerfectKey = 'bit_perfect';
   static const _queueKey = 'queue';
   static const _nowPlayingKey = 'now_playing';
   static const _positionKey = 'position_ms';
@@ -151,6 +152,12 @@ class SettingsStore {
       names,
     );
   }
+
+  Future<bool> loadBitPerfect() async =>
+      (await SharedPreferences.getInstance()).getBool(_bitPerfectKey) ?? false;
+
+  Future<void> saveBitPerfect(bool on) async =>
+      (await SharedPreferences.getInstance()).setBool(_bitPerfectKey, on);
 
   Future<bool> loadEndlessPlay() async =>
       (await SharedPreferences.getInstance()).getBool(_endlessKey) ?? false;
