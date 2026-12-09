@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'listening_history.dart';
 import 'music_library.dart';
+import 'scrobbler.dart';
 
 const _formatKey = 'nova_backup';
 const _formatVersion = 1;
@@ -13,7 +14,9 @@ const _formatVersion = 1;
 Future<String> createBackup() async {
   final prefs = await SharedPreferences.getInstance();
   return encodeBackup({
-    for (final key in prefs.getKeys()) key: prefs.get(key)!,
+    for (final key in prefs.getKeys())
+      // Tokens stay on this phone, out of files that may be shared.
+      if (!key.startsWith(secretKeyPrefix)) key: prefs.get(key)!,
   }, await ListeningHistory.instance.exportText());
 }
 
@@ -56,8 +59,12 @@ String encodeBackup(Map<String, Object> settings, String history) => jsonEncode(
 Future<void> restoreBackup(String text) async {
   final backup = decodeBackup(text);
   final prefs = await SharedPreferences.getInstance();
-  await prefs.clear();
+  // This phone's tokens survive the restore; a backup never brings any.
+  for (final key in prefs.getKeys().toList()) {
+    if (!key.startsWith(secretKeyPrefix)) await prefs.remove(key);
+  }
   for (final MapEntry(:key, :value) in backup.settings.entries) {
+    if (key.startsWith(secretKeyPrefix)) continue;
     switch (value) {
       case final String v:
         await prefs.setString(key, v);
