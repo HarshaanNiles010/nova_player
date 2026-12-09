@@ -53,6 +53,9 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 - Every book remembers its chapter and position, also across restarts. Tap a book to carry on, or the ↻ button to start over. Speed and the sleep timer work as for music.
 - Books stay out of the music library, shuffle and smart playlists. Chapter marks inside a single `.m4b` file are not read yet, so a one-file book plays as one long chapter.
 
+**Endless play**
+- Settings → **Endless play** (off until you turn it on): when a list is about to end, Nova adds songs like the last ones you played, by the same artist or album, the same genres or a similar year, and keeps going. Songs you play to the end come up more, songs you skip less, and nothing just played comes back. Repeat and audiobooks are left alone.
+
 **Playlists**
 - Make your own playlists and drag songs into any order.
 - Make a playlist from what you've played: My Playlists → From history (or Make a playlist from these on the Recently played tab). Pick today, 7 days, 30 days, a year or all time, untick anything you don't want, and name it. Skipped songs are left out.
