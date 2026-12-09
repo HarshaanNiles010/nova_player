@@ -141,4 +141,15 @@ void main() {
     expect(csv, contains('"Crosby, Stills ""and"" Nash"'));
     expect(csv.split('\n').first, startsWith('start,title'));
   });
+
+  test('month to date compares with the same days last month', () {
+    final records = [
+      play(DateTime(2026, 11, 3)),
+      play(DateTime(2026, 11, 20)), // after the 9th: not counted
+      play(DateTime(2026, 12, 2)),
+      play(DateTime(2026, 12, 8)),
+    ];
+    final result = monthToDate(records, now: DateTime(2026, 12, 9, 12));
+    expect(result, (thisMonth: 400000, lastMonth: 200000));
+  });
 }

@@ -142,6 +142,32 @@ List<(DateTime month, int ms)> monthlyTotals(
   return [for (final m in starts) (m, totals[m]!)];
 }
 
+/// This month so far, and last month up to the same day, for a fair
+/// comparison early in the month.
+({int thisMonth, int lastMonth}) monthToDate(
+  List<PlayRecord> records, {
+  DateTime? now,
+}) {
+  final end = now ?? DateTime.now();
+  final thisStart = DateTime(end.year, end.month);
+  final lastStart = DateTime(end.year, end.month - 1);
+  // Same day number last month, capped at that month's length.
+  final lastLength = DateTime(end.year, end.month, 0).day;
+  final lastEnd = lastStart.add(
+    end.difference(thisStart) -
+        Duration(days: math.max(0, end.day - lastLength)),
+  );
+  var thisMonth = 0, lastMonth = 0;
+  for (final r in records) {
+    if (!r.start.isBefore(thisStart) && !r.start.isAfter(end)) {
+      thisMonth += r.listenedMs;
+    } else if (!r.start.isBefore(lastStart) && r.start.isBefore(lastEnd)) {
+      lastMonth += r.listenedMs;
+    }
+  }
+  return (thisMonth: thisMonth, lastMonth: lastMonth);
+}
+
 /// First-time listening vs old favourites in [since, until), and the artists
 /// first heard then, biggest first.
 ({int newMs, int repeatMs, List<(String artist, DateTime first, int ms)> found})
