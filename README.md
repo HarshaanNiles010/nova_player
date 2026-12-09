@@ -59,6 +59,9 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 **ListenBrainz**
 - Settings → **ListenBrainz**: paste your user token from [listenbrainz.org](https://listenbrainz.org/settings/) and Nova sends what you listen to, plus what is playing now. A listen counts after half the song or 4 minutes, ListenBrainz's own rule. Listens wait on the phone while offline and are sent later, so none are lost. The token stays on the phone: it is never put in backups, and restoring a backup keeps it.
 
+**Queues**
+- Up to 20 queues, Musicolet style. A song's ⋮ → **Play in a new queue** starts one; the queue you were in keeps its songs, the song it was on and the spot in it. Switch with the chips at the top of the Queue sheet; long-press a chip to rename or delete that queue. Queues come back after a restart, each in its own order.
+
 **Playlists**
 - Make your own playlists and drag songs into any order.
 - Make a playlist from what you've played: My Playlists → From history (or Make a playlist from these on the Recently played tab). Pick today, 7 days, 30 days, a year or all time, untick anything you don't want, and name it. Skipped songs are left out.

@@ -40,6 +40,7 @@ import 'song.dart';
 import 'song_sort.dart';
 import 'stats_page.dart';
 import 'theme.dart';
+import 'queues.dart';
 import 'scrobbler.dart';
 import 'spectrum_page.dart';
 import 'theme_editor_page.dart';
@@ -275,6 +276,25 @@ class _MusicHomePageState extends State<MusicHomePage>
     _sessionRestored = true;
     final byId = {for (final song in _allSongs) song.id: song};
     _player.shuffleEnabled = await _settings.loadShuffle();
+    await QueueSet.instance.load();
+    final queue = QueueSet.instance.current;
+    // The active queue holds its own order; older sessions only the song.
+    if (QueueSet.resolve(queue, _allSongs) case (:final songs, :final index)) {
+      try {
+        await _player.restore(
+          songs,
+          index,
+          songs[index].id == queue.ids.elementAtOrNull(queue.index)
+              ? Duration(milliseconds: queue.positionMs)
+              : Duration.zero,
+          play: false,
+        );
+      } catch (_) {
+        // The file may be gone or unreadable; start fresh instead.
+      }
+      _startSessionSaving();
+      return;
+    }
     _player.restoreQueue([
       for (final id in await _settings.loadQueue()) ?byId[id],
     ]);
@@ -301,6 +321,10 @@ class _MusicHomePageState extends State<MusicHomePage>
         // The file may be gone or unreadable; start fresh instead.
       }
     }
+    _startSessionSaving();
+  }
+
+  void _startSessionSaving() {
     _player.addListener(_saveSession);
     _positionSaver = Timer.periodic(const Duration(seconds: 10), (_) {
       if (_player.player.playing) _savePosition();
@@ -321,13 +345,21 @@ class _MusicHomePageState extends State<MusicHomePage>
     final state =
         '${_player.currentSong?.id}/${_player.player.playing}/'
         '${_player.shuffleEnabled}';
+    // The queue's song list changes with the song or what is queued.
+    if (state != _savedState || key != _savedQueueList) {
+      _savedQueueList = key;
+      QueueSet.instance.saveActive(_player);
+    }
     if (state == _savedState) return;
     _savedState = state;
     _settings.saveShuffle(_player.shuffleEnabled);
     _savePosition();
   }
 
+  String? _savedQueueList;
+
   void _savePosition() {
+    QueueSet.instance.saveActive(_player);
     if (_player.currentSong case final song?) {
       _settings.saveNowPlaying(song.id, _player.player.position);
       if (isAudiobook(song)) {
@@ -4900,6 +4932,26 @@ Future<void> showSongActions(
                 ),
               ),
               ListTile(
+                leading: const Icon(Icons.library_add_rounded),
+                title: const Text('Play in a new queue'),
+                subtitle: const Text('The queue playing now keeps its place'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  QueueSet.instance
+                      .playInNew(song, player)
+                      .then(
+                        (made) => notify(
+                          made
+                              ? 'Playing ${song.title} in '
+                                    '${QueueSet.instance.current.name}'
+                              : 'You have $maxQueues queues. Delete one first.',
+                        ),
+                        onError: (Object _) =>
+                            notify('Could not start a new queue.'),
+                      );
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.queue_music_rounded),
                 title: const Text('Add to queue'),
                 onTap: () => run(
@@ -5487,6 +5539,7 @@ class _QueueSheet extends StatelessWidget {
                     ],
                   ),
                 ),
+                _QueueChips(controller: controller),
                 const TabBar(
                   tabs: [
                     Tab(text: 'Queue'),
@@ -6952,6 +7005,111 @@ class _ThemeDot extends StatelessWidget {
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
   }
+}
+
+/// The queues as chips: tap to switch, long-press to rename or delete.
+class _QueueChips extends StatelessWidget {
+  const _QueueChips({required this.controller});
+
+  final PlayerController controller;
+
+  Future<void> _manage(BuildContext context, int index) async {
+    final queues = QueueSet.instance;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit_rounded),
+              title: Text('Rename ${queues.queues[index].name}'),
+              onTap: () => Navigator.pop(sheet, 'rename'),
+            ),
+            if (queues.queues.length > 1)
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded),
+                title: Text('Delete ${queues.queues[index].name}'),
+                subtitle: const Text('Its songs stay in your library'),
+                onTap: () => Navigator.pop(sheet, 'delete'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    if (action == 'delete') return queues.delete(index, controller);
+    if (action == 'rename') {
+      final name = TextEditingController(text: queues.queues[index].name);
+      final value = await showDialog<String>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Rename queue'),
+          content: TextField(
+            controller: name,
+            autofocus: true,
+            onSubmitted: (text) => Navigator.pop(dialog, text),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, name.text),
+              child: const Text('Rename'),
+            ),
+          ],
+        ),
+      );
+      name.dispose();
+      if (value != null) await queues.rename(index, value);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: QueueSet.instance,
+    builder: (context, _) {
+      final queues = QueueSet.instance;
+      // One queue needs no switcher.
+      if (queues.queues.length < 2) return const SizedBox.shrink();
+      return SizedBox(
+        height: 48,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          children: [
+            for (final (i, queue) in queues.queues.indexed)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: GestureDetector(
+                  onLongPress: () => _manage(context, i),
+                  child: ChoiceChip(
+                    label: Text('${queue.name} · ${queue.ids.length}'),
+                    selected: i == queues.active,
+                    onSelected: (_) async {
+                      final ok = await queues.switchTo(i, controller);
+                      if (!ok && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'None of the songs in ${queue.name} are on '
+                              'this phone any more.',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 class _TokenDialog extends StatefulWidget {

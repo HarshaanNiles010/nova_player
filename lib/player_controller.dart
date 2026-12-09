@@ -315,11 +315,13 @@ class PlayerController extends ChangeNotifier {
     Duration position = Duration.zero,
     bool autoplay = true,
     PlaySource? source,
+    bool reshuffle = true,
+    bool keepQueued = true,
   }) async {
     if (source != null) playSource = source;
     if (order != null && !identical(order, songs)) songs = order;
     // Books always play their chapters in order.
-    if (shuffleEnabled && !isAudiobook(songs[baseIndex])) {
+    if (reshuffle && shuffleEnabled && !isAudiobook(songs[baseIndex])) {
       _order = _shuffled(songs, first: songs[baseIndex]);
       _baseSequence = false;
       await _startAt(0, position: position, autoplay: autoplay);
@@ -328,18 +330,50 @@ class PlayerController extends ChangeNotifier {
         _order = songs;
         _baseSequence = false;
       }
-      await _startAt(baseIndex, position: position, autoplay: autoplay);
+      await _startAt(
+        baseIndex,
+        position: position,
+        autoplay: autoplay,
+        keepQueued: keepQueued,
+      );
     }
   }
+
+  /// The play order with the playing song's place in it, to save a queue.
+  ({List<Song> songs, int index, Duration position})? snapshot() {
+    final index = player.currentIndex;
+    if (currentSong == null || index == null) return null;
+    return (
+      songs: List.of(_activeSequence),
+      index: index,
+      position: player.position,
+    );
+  }
+
+  /// Plays a saved queue as it was: its own order, nothing else queued.
+  Future<void> restore(
+    List<Song> order,
+    int index,
+    Duration position, {
+    required bool play,
+  }) => playAt(
+    index,
+    order: order,
+    position: position,
+    autoplay: play,
+    reshuffle: false,
+    keepQueued: false,
+  );
 
   /// Plays [orderIndex] of [_order], keeping the songs still queued.
   Future<void> _startAt(
     int orderIndex, {
     Duration position = Duration.zero,
     bool autoplay = true,
+    bool keepQueued = true,
   }) async {
     // Songs still waiting in the queue play right after the new song.
-    final queued = upcomingQueue.toList();
+    final queued = keepQueued ? upcomingQueue.toList() : <Song>[];
     _restoredQueue = const [];
     _clearQueueState();
     final reload =
