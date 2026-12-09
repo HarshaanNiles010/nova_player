@@ -238,6 +238,7 @@ class _MusicHomePageState extends State<MusicHomePage>
     );
     await _player.setLevelling(_levelling);
     await _player.setSmartShuffle(await _settings.loadSmartShuffle());
+    await _player.setEndlessPlay(await _settings.loadEndlessPlay());
     _groupBy = await _settings.loadGroupBy();
     _sort = await _settings.loadSongSort();
     if (_sort == SongSort.mostPlayed) _plays = await _loadPlays();
@@ -447,6 +448,11 @@ class _MusicHomePageState extends State<MusicHomePage>
             _levelling = mode;
             await _settings.saveLevelling(mode);
             await _player.setLevelling(mode);
+          },
+          initialEndless: _player.endlessPlay,
+          onEndlessChanged: (on) async {
+            await _settings.saveEndlessPlay(on);
+            await _player.setEndlessPlay(on);
           },
           initialSmartShuffle: _player.smartShuffle,
           onSmartShuffleChanged: (shuffle) async {
@@ -5740,6 +5746,8 @@ class SettingsPage extends StatefulWidget {
     required this.onLevellingChanged,
     required this.initialSmartShuffle,
     required this.onSmartShuffleChanged,
+    required this.initialEndless,
+    required this.onEndlessChanged,
     required this.onReload,
     required this.onFindDuplicates,
     required this.equalizer,
@@ -5753,6 +5761,8 @@ class SettingsPage extends StatefulWidget {
   final Future<void> Function(LevellingMode mode) onLevellingChanged;
   final SmartShuffle initialSmartShuffle;
   final Future<void> Function(SmartShuffle shuffle) onSmartShuffleChanged;
+  final bool initialEndless;
+  final Future<void> Function(bool on) onEndlessChanged;
 
   /// Reloads the library on the home screen.
   final Future<void> Function() onReload;
@@ -5768,6 +5778,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late QueueMode _mode;
   late LevellingMode _levelling;
   late SmartShuffle _smartShuffle;
+  late bool _endless = widget.initialEndless;
   String? _lyricsFolder;
   String? _backupFolder;
   DateTime? _lastBackup;
@@ -6126,6 +6137,18 @@ class _SettingsPageState extends State<SettingsPage> {
                     icon: const Icon(Icons.close_rounded),
                   ),
             onTap: _pickLyricsFolder,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.all_inclusive_rounded),
+            title: const Text('Endless play'),
+            subtitle: const Text(
+              'When a list ends, keep playing similar songs from your library',
+            ),
+            value: _endless,
+            onChanged: (on) async {
+              setState(() => _endless = on);
+              await widget.onEndlessChanged(on);
+            },
           ),
           ListTile(
             leading: const Icon(Icons.queue_music_rounded),

@@ -1,4 +1,5 @@
 import 'audiobooks.dart';
+import 'endless_play.dart';
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -130,6 +131,65 @@ class PlayerController extends ChangeNotifier {
   List<Song> _order = const [];
   bool shuffleEnabled = false;
   SmartShuffle smartShuffle = const SmartShuffle();
+
+  /// Adds similar songs as the list runs out; off by default.
+  bool endlessPlay = false;
+  bool _extending = false;
+
+  /// Play history for endless play's picks; loaded when it turns on.
+  List<PlayRecord> _endlessHistory = [];
+
+  Future<void> setEndlessPlay(bool on) async {
+    endlessPlay = on;
+    _endlessHistory = on
+        ? [...await _history.load().catchError((Object _) => <PlayRecord>[])]
+        : [];
+    notifyListeners();
+    // Turned on during the last song: extend now.
+    _maybeExtend(player.currentIndex);
+  }
+
+  /// Near the end of everything loaded, with Repeat off, adds songs like
+  /// the last ones played.
+  void _maybeExtend(int? index) {
+    if (!endlessPlay ||
+        _extending ||
+        _rearranging != null ||
+        index == null ||
+        index < _activeSequence.length - 2 ||
+        _loadedEnd < _order.length ||
+        player.loopMode != LoopMode.off ||
+        currentSong == null ||
+        isAudiobook(currentSong!)) {
+      return;
+    }
+    unawaited(_extend());
+  }
+
+  Future<void> _extend() async {
+    _extending = true;
+    try {
+      final recent = _endlessHistory.reversed.take(100);
+      final picks = endlessPicks(
+        seeds: _activeSequence.reversed.take(5).toList(),
+        library: library,
+        history: _endlessHistory,
+        exclude: {
+          for (final song in _activeSequence) song.id,
+          for (final r in recent) r.songId,
+        },
+      );
+      if (picks.isEmpty) return;
+      _order = [..._order, ...picks];
+      _loadedEnd = _order.length;
+      _activeSequence.addAll(picks);
+      _baseSequence = false;
+      await player.addAudioSources(picks.map(_source).toList(growable: false));
+      notifyListeners();
+    } finally {
+      _extending = false;
+    }
+  }
 
   /// Listening history for smart shuffle; only kept while it is on.
   List<PlayRecord> _shuffleHistory = [];
@@ -605,6 +665,7 @@ class PlayerController extends ChangeNotifier {
     if (record != null) {
       unawaited(_history.append(record));
       if (smartShuffle.enabled) _shuffleHistory.add(record);
+      if (endlessPlay) _endlessHistory.add(record);
     }
     unawaited(_history.savePending(null));
   }
@@ -637,6 +698,7 @@ class PlayerController extends ChangeNotifier {
         _loadedEnd < _order.length) {
       unawaited(_loadMore());
     }
+    _maybeExtend(index);
     final end = _queueEnd;
     if (_rearranging == null && index != null && end != null && index > end) {
       _clearQueueState();

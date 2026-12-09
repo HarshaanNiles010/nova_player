@@ -14,6 +14,7 @@ import 'song_sort.dart';
 
 class SettingsStore {
   static const _queueModeKey = 'queue_mode';
+  static const _endlessKey = 'endless_play';
   static const _queueKey = 'queue';
   static const _nowPlayingKey = 'now_playing';
   static const _positionKey = 'position_ms';
@@ -150,6 +151,12 @@ class SettingsStore {
       names,
     );
   }
+
+  Future<bool> loadEndlessPlay() async =>
+      (await SharedPreferences.getInstance()).getBool(_endlessKey) ?? false;
+
+  Future<void> saveEndlessPlay(bool on) async =>
+      (await SharedPreferences.getInstance()).setBool(_endlessKey, on);
 
   Future<QueueMode> loadQueueMode() async {
     final value = (await SharedPreferences.getInstance()).getString(
