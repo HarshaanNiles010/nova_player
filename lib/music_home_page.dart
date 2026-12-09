@@ -40,6 +40,7 @@ import 'song.dart';
 import 'song_sort.dart';
 import 'stats_page.dart';
 import 'theme.dart';
+import 'theme_editor_page.dart';
 import 'translation_models_page.dart';
 import 'waveform.dart';
 
@@ -616,12 +617,17 @@ class _MusicHomePageState extends State<MusicHomePage>
     ),
     Padding(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 4),
-      child: _searchField(
-        const InputDecoration(
-          hintText: 'Search songs, artists, albums',
-          prefixIcon: Icon(Icons.search_rounded),
-          filled: false,
-          border: OutlineInputBorder(borderRadius: BorderRadius.zero),
+      child: ThemedPart(
+        ThemePart.searchBar,
+        child: _searchField(
+          InputDecoration(
+            hintText: 'Search songs, artists, albums',
+            prefixIcon: const Icon(Icons.search_rounded),
+            // Filled only when the theme gives the search bar its own color.
+            filled:
+                ThemedPart.styleOf(context, ThemePart.searchBar)?.color != null,
+            border: const OutlineInputBorder(borderRadius: BorderRadius.zero),
+          ),
         ),
       ),
     ),
@@ -676,7 +682,12 @@ class _MusicHomePageState extends State<MusicHomePage>
     );
   }
 
-  Widget _floatingBar() => Material(
+  Widget _floatingBar() => ThemedPart(
+    ThemePart.searchBar,
+    child: Builder(builder: _floatingBarMaterial),
+  );
+
+  Widget _floatingBarMaterial(BuildContext context) => Material(
     elevation: 4,
     color: Theme.of(context).colorScheme.surfaceContainerHigh,
     borderRadius: BorderRadius.circular(16),
@@ -723,31 +734,37 @@ class _MusicHomePageState extends State<MusicHomePage>
     final style = _barStyle;
     return Scaffold(
       key: _scaffoldKey,
-      drawer: NovaDrawer(
-        onTracks: () => Navigator.pop(context),
-        onAlbums: () =>
-            _openLibraryPage(AlbumsPage(songs: _songs, player: _player)),
-        onArtists: () =>
-            _openLibraryPage(ArtistsPage(songs: _songs, player: _player)),
-        onFolders: () =>
-            _openLibraryPage(FoldersPage(songs: _songs, player: _player)),
-        onPlaylists: () => _openLibraryPage(PlaylistsPage(player: _player)),
-        onSmartPlaylists: () =>
-            _openLibraryPage(SmartPlaylistsPage(player: _player)),
-        onStats: () =>
-            _openLibraryPage(StatsPage(player: _player, library: _songs)),
-        onAudiobooks: () =>
-            _openLibraryPage(AudiobooksPage(songs: _allSongs, player: _player)),
-        onQueue: () {
-          Navigator.pop(context);
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => showQueueSheet(context, _player),
-          );
-        },
-        onSettings: () {
-          Navigator.pop(context);
-          WidgetsBinding.instance.addPostFrameCallback((_) => _openSettings());
-        },
+      drawer: ThemedPart(
+        ThemePart.drawer,
+        child: NovaDrawer(
+          onTracks: () => Navigator.pop(context),
+          onAlbums: () =>
+              _openLibraryPage(AlbumsPage(songs: _songs, player: _player)),
+          onArtists: () =>
+              _openLibraryPage(ArtistsPage(songs: _songs, player: _player)),
+          onFolders: () =>
+              _openLibraryPage(FoldersPage(songs: _songs, player: _player)),
+          onPlaylists: () => _openLibraryPage(PlaylistsPage(player: _player)),
+          onSmartPlaylists: () =>
+              _openLibraryPage(SmartPlaylistsPage(player: _player)),
+          onStats: () =>
+              _openLibraryPage(StatsPage(player: _player, library: _songs)),
+          onAudiobooks: () => _openLibraryPage(
+            AudiobooksPage(songs: _allSongs, player: _player),
+          ),
+          onQueue: () {
+            Navigator.pop(context);
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => showQueueSheet(context, _player),
+            );
+          },
+          onSettings: () {
+            Navigator.pop(context);
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => _openSettings(),
+            );
+          },
+        ),
       ),
       body: SafeArea(
         bottom: false,
@@ -1135,7 +1152,10 @@ class SongTile extends StatelessWidget {
   final bool? selected;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ThemedPart(ThemePart.songList, child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     // Grid applies to the main list only; elsewhere its songs show as rows.
     final layout = lookOptions.value.listLayout;
@@ -1539,7 +1559,10 @@ class MiniPlayer extends StatelessWidget {
   final bool floating;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ThemedPart(ThemePart.miniPlayer, child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     final song = controller.currentSong!;
     final colors = Theme.of(context).colorScheme;
     return Material(
@@ -1554,38 +1577,42 @@ class MiniPlayer extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            StreamBuilder<Duration>(
-              stream: controller.player.positionStream,
-              builder: (context, snapshot) {
-                final position = snapshot.data ?? Duration.zero;
-                final duration = controller.player.duration ?? song.duration;
-                final progress = duration.inMilliseconds == 0
-                    ? 0.0
-                    : (position.inMilliseconds / duration.inMilliseconds).clamp(
-                        0.0,
-                        1.0,
-                      );
-                final look = lookOptions.value;
-                if (!look.has(LookExtra.miniProgress)) {
-                  return LinearProgressIndicator(value: progress, minHeight: 1);
-                }
-                return FutureBuilder<List<double>?>(
-                  future: MusicLibrary.waveform(song, 72),
-                  builder: (context, bars) => Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                    child: CustomPaint(
-                      size: const Size.fromHeight(14),
-                      painter: _WaveformPainter(
-                        style: look.seekBar,
-                        peaks: bars.data ?? waveformPeaks(song.id, 72),
-                        progress: progress.toDouble(),
-                        color: colors.onSurface,
-                        phase: position.inMilliseconds / 1000 * 2 * math.pi,
+            ThemedPart(
+              ThemePart.progressBar,
+              child: StreamBuilder<Duration>(
+                stream: controller.player.positionStream,
+                builder: (context, snapshot) {
+                  final position = snapshot.data ?? Duration.zero;
+                  final duration = controller.player.duration ?? song.duration;
+                  final progress = duration.inMilliseconds == 0
+                      ? 0.0
+                      : (position.inMilliseconds / duration.inMilliseconds)
+                            .clamp(0.0, 1.0);
+                  final look = lookOptions.value;
+                  if (!look.has(LookExtra.miniProgress)) {
+                    return LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 1,
+                    );
+                  }
+                  return FutureBuilder<List<double>?>(
+                    future: MusicLibrary.waveform(song, 72),
+                    builder: (context, bars) => Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                      child: CustomPaint(
+                        size: const Size.fromHeight(14),
+                        painter: _WaveformPainter(
+                          style: look.seekBar,
+                          peaks: bars.data ?? waveformPeaks(song.id, 72),
+                          progress: progress.toDouble(),
+                          color: Theme.of(context).colorScheme.onSurface,
+                          phase: position.inMilliseconds / 1000 * 2 * math.pi,
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
@@ -1677,6 +1704,7 @@ class NowPlayingPage extends StatelessWidget {
       colorScheme: _monochrome,
       scaffoldBackgroundColor: Colors.transparent,
       fontFamily: 'JetBrainsMonoNF',
+      extensions: Theme.of(context).extensions.values,
       appBarTheme: clearBar.copyWith(foregroundColor: Colors.white),
       sliderTheme: const SliderThemeData(inactiveTrackColor: Colors.white24),
     );
@@ -1721,56 +1749,64 @@ class NowPlayingPage extends StatelessWidget {
         _VisualizerStrip(controller: controller),
         const SizedBox(height: 16),
       ],
-      Row(
-        children: [
-          // Balances the favourite button, so centered text is truly centered.
-          if (centered) const SizedBox(width: 48),
-          Expanded(
-            child: Text(
-              song.title,
-              maxLines: wide ? 1 : 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: centered ? TextAlign.center : TextAlign.start,
-              style: Theme.of(context).textTheme.headlineSmall,
+      ThemedPart(
+        ThemePart.nowPlaying,
+        child: Row(
+          children: [
+            // Balances the favourite button, so centered text is truly centered.
+            if (centered) const SizedBox(width: 48),
+            Expanded(
+              child: Text(
+                song.title,
+                maxLines: wide ? 1 : 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: centered ? TextAlign.center : TextAlign.start,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
             ),
-          ),
-          _FavouriteButton(song: song),
-        ],
+            _FavouriteButton(song: song),
+          ],
+        ),
       ),
       const SizedBox(height: 8),
-      DefaultTextStyle.merge(
-        style: TextStyle(color: _fg(context, 0.69)),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        child: Row(
-          mainAxisAlignment: centered
-              ? MainAxisAlignment.center
-              : MainAxisAlignment.start,
-          children: [
-            Flexible(
-              child: InkWell(
-                onTap: () => openSongsWhere(
-                  context,
-                  controller,
-                  song.artist,
-                  (other) => other.artist == song.artist,
+      ThemedPart(
+        ThemePart.nowPlaying,
+        child: Builder(
+          builder: (context) => DefaultTextStyle.merge(
+            style: TextStyle(color: _fg(context, 0.69)),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            child: Row(
+              mainAxisAlignment: centered
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
+              children: [
+                Flexible(
+                  child: InkWell(
+                    onTap: () => openSongsWhere(
+                      context,
+                      controller,
+                      song.artist,
+                      (other) => other.artist == song.artist,
+                    ),
+                    child: Text(song.artist),
+                  ),
                 ),
-                child: Text(song.artist),
-              ),
-            ),
-            const Text('  /  '),
-            Flexible(
-              child: InkWell(
-                onTap: () => openSongsWhere(
-                  context,
-                  controller,
-                  song.album,
-                  song.sameAlbum,
+                const Text('  /  '),
+                Flexible(
+                  child: InkWell(
+                    onTap: () => openSongsWhere(
+                      context,
+                      controller,
+                      song.album,
+                      song.sameAlbum,
+                    ),
+                    child: Text(song.album),
+                  ),
                 ),
-                child: Text(song.album),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
       const SizedBox(height: 8),
@@ -1781,13 +1817,23 @@ class NowPlayingPage extends StatelessWidget {
       ),
       _RatingStars(song: song, centered: centered),
       SizedBox(height: wide ? 0 : 8),
-      _WaveformSeekBar(
-        controller: controller,
-        song: song,
-        height: wide ? 36 : 72,
+      ThemedPart(
+        ThemePart.progressBar,
+        child: _WaveformSeekBar(
+          controller: controller,
+          song: song,
+          height: wide ? 36 : 72,
+        ),
       ),
       SizedBox(height: wide ? 4 : 22),
-      _PlayerControls(controller: controller, style: look.controls, wide: wide),
+      ThemedPart(
+        ThemePart.playerControls,
+        child: _PlayerControls(
+          controller: controller,
+          style: look.controls,
+          wide: wide,
+        ),
+      ),
       if (look.has(LookExtra.volumeSlider)) ...[
         const SizedBox(height: 12),
         const _VolumeSlider(),
@@ -1821,7 +1867,10 @@ class NowPlayingPage extends StatelessWidget {
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(12, 12, 24, 20),
-              child: _LyricsPanel(controller: controller, song: song),
+              child: ThemedPart(
+                ThemePart.lyrics,
+                child: _LyricsPanel(controller: controller, song: song),
+              ),
             ),
           ),
         ],
@@ -1863,7 +1912,10 @@ class NowPlayingPage extends StatelessWidget {
                 children: [
                   ...playerSection,
                   const SizedBox(height: 40),
-                  _LyricsPanel(controller: controller, song: song),
+                  ThemedPart(
+                    ThemePart.lyrics,
+                    child: _LyricsPanel(controller: controller, song: song),
+                  ),
                 ],
               ),
             ),
@@ -1885,7 +1937,10 @@ class NowPlayingPage extends StatelessWidget {
             SizedBox(height: layout == PlayerLayout.centeredCard ? 44 : 30),
             ...playerSection,
             const SizedBox(height: 40),
-            _LyricsPanel(controller: controller, song: song),
+            ThemedPart(
+              ThemePart.lyrics,
+              child: _LyricsPanel(controller: controller, song: song),
+            ),
           ],
         ),
       );
@@ -2074,7 +2129,10 @@ class _LyricsScreen extends StatelessWidget {
               ),
               body: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 40),
-                child: _LyricsPanel(controller: controller, song: song),
+                child: ThemedPart(
+                  ThemePart.lyrics,
+                  child: _LyricsPanel(controller: controller, song: song),
+                ),
               ),
             ),
           ],
@@ -2867,7 +2925,12 @@ class _LyricsPanelState extends State<_LyricsPanel> {
                       child: AnimatedDefaultTextStyle(
                         duration: const Duration(milliseconds: 250),
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMonoNF',
+                          fontFamily:
+                              ThemedPart.styleOf(
+                                context,
+                                ThemePart.lyrics,
+                              )?.font ??
+                              'JetBrainsMonoNF',
                           fontSize: 20,
                           height: 1.35,
                           fontWeight: i == active
@@ -5771,6 +5834,14 @@ class _SettingsPageState extends State<SettingsPage> {
     await widget.onModeChanged(mode);
   }
 
+  /// A custom [base] is edited; any other theme is the start of a new one.
+  void _editTheme(AppThemePreset base) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          ThemeEditorPage(controller: widget.themeController, base: base),
+    ),
+  );
+
   void _open(String title, Widget Function(BuildContext context) body) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -5798,6 +5869,15 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text('${themes.preset.name} / ${themes.mode.name}'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => _open('Appearance', _appearance),
+          ),
+          ListTile(
+            leading: const Icon(Icons.colorize_rounded),
+            title: const Text('Create theme'),
+            subtitle: const Text(
+              'Pick colors and fonts, down to the search bar and mini player',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => _editTheme(themes.preset),
           ),
           ListTile(
             leading: const Icon(Icons.text_fields_rounded),
@@ -6019,6 +6099,17 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(width: 6),
                           _ThemeDot(color: preset.secondary),
                           const Spacer(),
+                          if (preset.isCustom)
+                            IconButton(
+                              tooltip: 'Edit ${preset.name}',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _editTheme(preset),
+                              icon: Icon(
+                                Icons.edit_rounded,
+                                color: preset.foreground,
+                                size: 20,
+                              ),
+                            ),
                           if (selected)
                             Icon(
                               Icons.check_circle_rounded,
@@ -6138,11 +6229,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _downloadFont(BuildContext context) async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => const _FontNameDialog(),
-    );
-    if (name == null || name.trim().isEmpty || !context.mounted) return;
+    final name = await pickGoogleFont(context);
+    if (name == null || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context)
       ..showSnackBar(SnackBar(content: Text('Downloading ${name.trim()}...')));
     try {
@@ -6682,69 +6770,6 @@ class _ThemeDot extends StatelessWidget {
       width: 18,
       height: 18,
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-    );
-  }
-}
-
-class _FontNameDialog extends StatefulWidget {
-  const _FontNameDialog();
-
-  @override
-  State<_FontNameDialog> createState() => _FontNameDialogState();
-}
-
-class _FontNameDialogState extends State<_FontNameDialog> {
-  final _name = TextEditingController();
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Download a font'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Any font family from fonts.google.com.'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _name,
-              autofocus: true,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(hintText: 'Font name'),
-              onSubmitted: (value) => Navigator.pop(context, value),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final name in suggestedFonts)
-                  ActionChip(
-                    label: Text(name),
-                    onPressed: () => Navigator.pop(context, name),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _name.text),
-          child: const Text('Download'),
-        ),
-      ],
     );
   }
 }

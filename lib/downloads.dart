@@ -12,18 +12,6 @@ final themeCatalogUrl = Uri.parse(
   'https://raw.githubusercontent.com/HarshaanNiles010/nova_player/main/themes/catalog.json',
 );
 
-/// Font names offered before the user types one; any Google Fonts family works.
-const suggestedFonts = [
-  'Press Start 2P',
-  'VT323',
-  'Pixelify Sans',
-  'Silkscreen',
-  'Space Mono',
-  'Orbitron',
-  'Cinzel',
-  'Nunito',
-];
-
 Future<Uint8List> _get(Uri url) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   try {
