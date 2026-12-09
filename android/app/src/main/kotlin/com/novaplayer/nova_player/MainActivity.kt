@@ -133,6 +133,15 @@ class MainActivity : AudioServiceActivity() {
                         runOnUiThread { result.success(bars) }
                     }
                 }
+                "getSpectrum" -> {
+                    val uri = Uri.parse(call.argument<String>("uri"))
+                    val key = call.argument<String>("key")!!
+                    val columns = call.argument<Int>("columns")!!
+                    waveformExecutor.execute {
+                        val spectrum = Spectrum.analyse(this, uri, key, columns)
+                        runOnUiThread { result.success(spectrum) }
+                    }
+                }
                 "getAudioInfo" -> {
                     val uri = Uri.parse(call.argument<String>("uri"))
                     songInfoExecutor.execute {

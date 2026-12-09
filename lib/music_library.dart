@@ -8,6 +8,7 @@ import 'lyrics.dart';
 import 'replay_gain.dart';
 import 'settings_store.dart';
 import 'song.dart';
+import 'spectrum.dart';
 
 class MusicLibrary {
   static const _channel = MethodChannel('com.novaplayer/music_library');
@@ -62,6 +63,33 @@ class MusicLibrary {
                     'bins': bins,
                   })
                   .catchError((Object _) => null),
+      );
+
+  static final _spectra = <String, Future<Spectrum?>>{};
+
+  /// [song]'s spectrogram, decoded on the phone and cached there; null when
+  /// the file can't be decoded or on other platforms.
+  static Future<Spectrum?> spectrum(Song song, {int columns = 400}) =>
+      _spectra.putIfAbsent(
+        '${song.id}-$columns',
+        () => _channel
+            .invokeMapMethod<String, Object?>('getSpectrum', {
+              'uri': song.uri.toString(),
+              // Size in the key, so a replaced file is analysed again.
+              'key': '${song.id}-${song.size}',
+              'columns': columns,
+            })
+            .then(
+              (map) => map == null
+                  ? null
+                  : Spectrum(
+                      sampleRate: map['sampleRate']! as int,
+                      columns: map['columns']! as int,
+                      rows: map['rows']! as int,
+                      data: map['data']! as Uint8List,
+                    ),
+            )
+            .catchError((Object _) => null),
       );
 
   /// Bumped when a cover is saved or removed, so artwork on screen reloads.
