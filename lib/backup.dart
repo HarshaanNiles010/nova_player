@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'listening_history.dart';
+import 'music_library.dart';
 
 const _formatKey = 'nova_backup';
 const _formatVersion = 1;
@@ -71,4 +72,42 @@ Future<void> restoreBackup(String text) async {
     }
   }
   await ListeningHistory.instance.importText(backup.history);
+}
+
+const autoBackupKeep = 5;
+const autoBackupEvery = Duration(days: 7);
+const _lastAutoBackupKey = 'auto_backup_last';
+
+/// "nova-auto-backup-2026-12-09.json": dated, so names sort oldest first.
+String autoBackupName(DateTime day) =>
+    'nova-auto-backup-${day.toIso8601String().substring(0, 10)}.json';
+
+bool autoBackupDue(DateTime? last, DateTime now) =>
+    last == null || now.difference(last) >= autoBackupEvery;
+
+/// When the last automatic backup was saved, if ever.
+Future<DateTime?> lastAutoBackup() async {
+  final ms = (await SharedPreferences.getInstance()).getInt(_lastAutoBackupKey);
+  return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+}
+
+/// Saves a backup to the picked folder when one is due (or [force]d).
+/// True when one was written.
+Future<bool> runAutoBackup({bool force = false}) async {
+  final library = MusicLibrary();
+  if (await library.backupFolder() == null) return false;
+  final now = DateTime.now();
+  if (!force && !autoBackupDue(await lastAutoBackup(), now)) return false;
+  final written = await library.writeAutoBackup(
+    autoBackupName(now),
+    await createBackup(),
+    autoBackupKeep,
+  );
+  if (written) {
+    await (await SharedPreferences.getInstance()).setInt(
+      _lastAutoBackupKey,
+      now.millisecondsSinceEpoch,
+    );
+  }
+  return written;
 }

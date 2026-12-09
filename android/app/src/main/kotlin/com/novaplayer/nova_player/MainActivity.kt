@@ -33,6 +33,8 @@ class MainActivity : AudioServiceActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingFolderResult: MethodChannel.Result? = null
     private val lrcFolder by lazy { LrcFolder(this) }
+    private val backupFolder by lazy { BackupFolder(this) }
+    private var pendingBackupFolderResult: MethodChannel.Result? = null
     private val musicFolders by lazy { MusicFolders(this) }
     private var pendingMusicFolderResult: MethodChannel.Result? = null
     // Backup and playlist files: the result and, when saving, the text to write.
@@ -281,6 +283,33 @@ class MainActivity : AudioServiceActivity() {
                     result.success(null)
                 }
                 "pickLyricsFolder" -> pickLyricsFolder(result)
+                "getBackupFolder" -> result.success(backupFolder.displayName())
+                "pickBackupFolder" -> {
+                    if (pendingBackupFolderResult != null) {
+                        result.error("REQUEST_IN_PROGRESS", "Folder picker already open", null)
+                    } else {
+                        pendingBackupFolderResult = result
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(
+                            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),
+                            BACKUP_FOLDER_REQUEST,
+                        )
+                    }
+                }
+                "clearBackupFolder" -> {
+                    backupFolder.clear()
+                    result.success(null)
+                }
+                "writeAutoBackup" -> {
+                    val name = call.argument<String>("name")!!
+                    val text = call.argument<String>("text")!!
+                    val keep = call.argument<Int>("keep")!!
+                    libraryExecutor.execute {
+                        val written = runCatching { backupFolder.write(name, text, keep) }
+                            .getOrDefault(false)
+                        runOnUiThread { result.success(written) }
+                    }
+                }
                 "clearLyricsFolder" -> {
                     lrcFolder.clear()
                     result.success(null)
@@ -464,6 +493,18 @@ class MainActivity : AudioServiceActivity() {
             val (songs, result) = pendingTagWrite ?: return
             pendingTagWrite = null
             if (resultCode == RESULT_OK) runTagWrites(songs, result) else result.success(null)
+            return
+        }
+        if (requestCode == BACKUP_FOLDER_REQUEST) {
+            val result = pendingBackupFolderResult ?: return
+            pendingBackupFolderResult = null
+            val uri = data?.data
+            try {
+                if (resultCode == RESULT_OK && uri != null) backupFolder.set(uri)
+                result.success(backupFolder.displayName())
+            } catch (error: SecurityException) {
+                result.error("PERMISSION_DENIED", error.message, null)
+            }
             return
         }
         if (requestCode == TRASH_REQUEST) {
@@ -767,5 +808,6 @@ class MainActivity : AudioServiceActivity() {
         private const val TRASH_REQUEST = 1005
         private const val CAPTURE_PERMISSION_REQUEST = 1006
         private const val WRITE_REQUEST = 1007
+        private const val BACKUP_FOLDER_REQUEST = 1008
     }
 }

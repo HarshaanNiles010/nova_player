@@ -267,6 +267,27 @@ class MusicLibrary {
           .catchError((Object _) => null)
           .then((info) => info ?? const {});
 
+  /// The folder automatic backups go to, or null when they are off.
+  Future<String?> backupFolder() =>
+      _channel.invokeMethod<String>('getBackupFolder');
+
+  /// Asks for a folder for automatic backups; returns the one now set.
+  Future<String?> pickBackupFolder() =>
+      _channel.invokeMethod<String>('pickBackupFolder');
+
+  Future<void> clearBackupFolder() =>
+      _channel.invokeMethod<void>('clearBackupFolder');
+
+  /// Saves [text] as [name] in the backup folder, keeping the newest [keep]
+  /// automatic backups; false when that fails.
+  Future<bool> writeAutoBackup(String name, String text, int keep) async =>
+      await _channel.invokeMethod<bool>('writeAutoBackup', {
+        'name': name,
+        'text': text,
+        'keep': keep,
+      }) ??
+      false;
+
   /// [lines] in Latin letters; null when the phone cannot (before Android 10).
   Future<List<String>?> romanize(List<String> lines) =>
       _channel.invokeListMethod<String>('romanize', {'lines': lines});

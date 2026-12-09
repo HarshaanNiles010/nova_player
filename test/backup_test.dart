@@ -62,4 +62,15 @@ void main() {
     expect(fromM3u('x/C%20%26%20D.mp3', [song('C & D.mp3')]), hasLength(1));
     expect(fromM3u('x/caf%E9.mp3', library), isEmpty); // not UTF-8
   });
+
+  test('automatic backups are dated, weekly', () {
+    expect(
+      autoBackupName(DateTime(2026, 12, 9, 15)),
+      'nova-auto-backup-2026-12-09.json',
+    );
+    final now = DateTime(2026, 12, 9);
+    expect(autoBackupDue(null, now), isTrue);
+    expect(autoBackupDue(DateTime(2026, 12, 3), now), isFalse);
+    expect(autoBackupDue(DateTime(2026, 12, 2), now), isTrue);
+  });
 }
