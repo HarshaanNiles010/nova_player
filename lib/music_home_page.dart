@@ -208,6 +208,11 @@ class _MusicHomePageState extends State<MusicHomePage>
     // first loads or the player empties.
     _player.addListener(_songPresenceChanged);
     _initialize();
+    // Later, so it never slows the start; errors only mean no backup this time.
+    Future.delayed(
+      const Duration(seconds: 20),
+      () => runAutoBackup().catchError((Object _) => false),
+    );
   }
 
   /// Reads the library again without the loading spinner, keeping the scroll.
@@ -3660,6 +3665,7 @@ class ArtistsPage extends StatelessWidget {
       groups: groupSongs(songs, (song) => song.artist),
       player: player,
       albumOrder: true,
+      artistStats: true,
       detail: (tracks) {
         final albums = tracks
             .map((song) => (song.album, song.albumArtist))
@@ -3703,8 +3709,11 @@ class _GroupedLibraryPage extends StatefulWidget {
     required this.detail,
     this.name,
     this.albumOrder = false,
+    this.artistStats = false,
   });
 
+  /// Each group is an artist, whose page links to their listening stats.
+  final bool artistStats;
   final String title;
   final Map<String, List<Song>> groups;
   final PlayerController player;
@@ -3786,6 +3795,22 @@ class _GroupedLibraryPageState extends State<_GroupedLibraryPage> {
           songs: entries[index].value,
           player: player,
           albumOrder: widget.albumOrder,
+          actions: [
+            if (widget.artistStats)
+              IconButton(
+                tooltip: 'Your stats for ${entries[index].key}',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ArtistStatsPage(
+                      artist: entries[index].key,
+                      player: player,
+                      library: player.library,
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.insights_rounded),
+              ),
+          ],
         ),
       ),
     );
@@ -5744,6 +5769,8 @@ class _SettingsPageState extends State<SettingsPage> {
   late LevellingMode _levelling;
   late SmartShuffle _smartShuffle;
   String? _lyricsFolder;
+  String? _backupFolder;
+  DateTime? _lastBackup;
   List<({String uri, String name})> _musicFolders = const [];
   bool _scanning = false;
 
@@ -5757,7 +5784,41 @@ class _SettingsPageState extends State<SettingsPage> {
     MusicLibrary().lyricsFolder().then((folder) {
       if (mounted) setState(() => _lyricsFolder = folder);
     });
+    _refreshBackup();
     _refreshFolders();
+  }
+
+  Future<void> _refreshBackup() async {
+    final folder = await MusicLibrary().backupFolder();
+    final last = await lastAutoBackup();
+    if (mounted) {
+      setState(() {
+        _backupFolder = folder;
+        _lastBackup = last;
+      });
+    }
+  }
+
+  Future<void> _pickBackupFolder() async {
+    try {
+      final folder = await MusicLibrary().pickBackupFolder();
+      if (folder == null) return;
+      // A first backup straight away, so the folder is known to work.
+      final saved = await runAutoBackup(force: true);
+      _notify(
+        saved
+            ? 'Backed up to $folder. Nova saves a new backup every week.'
+            : 'Could not save to $folder. Pick another folder.',
+      );
+    } catch (_) {
+      _notify('That folder could not be used.');
+    }
+    await _refreshBackup();
+  }
+
+  Future<void> _stopAutoBackup() async {
+    await MusicLibrary().clearBackupFolder();
+    await _refreshBackup();
   }
 
   Future<void> _refreshFolders() async {
@@ -6018,6 +6079,24 @@ class _SettingsPageState extends State<SettingsPage> {
               'Save playlists, settings and stats to a file',
             ),
             onTap: _backUp,
+          ),
+          ListTile(
+            leading: const Icon(Icons.update_rounded),
+            title: const Text('Automatic backups'),
+            subtitle: Text(
+              _backupFolder == null
+                  ? 'Off. Pick a folder, ideally on the SD card, for a weekly backup.'
+                  : 'Weekly to $_backupFolder, keeping the last $autoBackupKeep'
+                        '${_lastBackup == null ? '' : '. Last: ${MaterialLocalizations.of(context).formatMediumDate(_lastBackup!)}'}',
+            ),
+            trailing: _backupFolder == null
+                ? const Icon(Icons.chevron_right_rounded)
+                : IconButton(
+                    tooltip: 'Stop automatic backups',
+                    onPressed: _stopAutoBackup,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+            onTap: _pickBackupFolder,
           ),
           ListTile(
             leading: const Icon(Icons.settings_backup_restore_rounded),
