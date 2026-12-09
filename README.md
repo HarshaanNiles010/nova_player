@@ -65,6 +65,7 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 **Bit-perfect USB output** (Android 14 and newer)
 - Settings → **Bit-perfect USB output** sends each song to a USB DAC at its own sample rate and bit depth, past Android's mixer and resampling, using Android's bit-perfect mixer mode. Nova picks the DAC mode that matches the playing song and switches with every song; the setting shows what the DAC is getting, or why a song can't play bit-perfect (for example a sample rate the DAC lacks).
 - The phone's volume no longer turns it down, so turn the DAC down first if it has no volume control of its own. Other apps are silent while Nova plays this way.
+- It needs the phone maker to enable Android's bit-perfect USB mode. Where they haven't (for example the OnePlus CPH2717 on Android 16), the setting says so and music plays through Android's mixer as usual.
 
 **Playlists**
 - Make your own playlists and drag songs into any order.

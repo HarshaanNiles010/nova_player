@@ -74,7 +74,13 @@ class BitPerfect(context: Context) {
             .filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
         if (choices.isEmpty()) {
             runCatching { audio.clearPreferredMixerAttributes(media, device) }
-            return mapOf("active" to false, "device" to name, "reason" to "$name has no bit-perfect mode")
+            // Usually the phone: its maker has to enable bit-perfect USB output.
+            return mapOf(
+                "active" to false,
+                "device" to name,
+                "reason" to "This phone offers no bit-perfect mode for $name; " +
+                    "it plays through Android's mixer as usual",
+            )
         }
         // The song's own rate, at the closest depth that holds all its bits.
         val wanted = encodingsFor(bits)
