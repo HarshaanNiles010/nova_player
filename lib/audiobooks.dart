@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'listening_history.dart';
 import 'player_controller.dart';
 import 'song.dart';
 
@@ -123,7 +124,12 @@ class AudiobooksPage extends StatelessWidget {
       chapters,
       Bookmarks.instance.of(bookOf(chapters.first)),
     );
-    await player.playAt(at.index, order: chapters, position: at.position);
+    await player.playAt(
+      at.index,
+      order: chapters,
+      position: at.position,
+      source: PlaySource.audiobook,
+    );
   }
 
   @override

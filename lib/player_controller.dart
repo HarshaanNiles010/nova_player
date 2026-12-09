@@ -253,7 +253,9 @@ class PlayerController extends ChangeNotifier {
     List<Song>? order,
     Duration position = Duration.zero,
     bool autoplay = true,
+    PlaySource? source,
   }) async {
+    if (source != null) playSource = source;
     if (order != null && !identical(order, songs)) songs = order;
     // Books always play their chapters in order.
     if (shuffleEnabled && !isAudiobook(songs[baseIndex])) {
@@ -550,6 +552,8 @@ class PlayerController extends ChangeNotifier {
     if (song != null) {
       _listenSong = song;
       _listenStart = DateTime.now();
+      _listenSource = playSource;
+      _listenShuffled = shuffleEnabled;
     }
     _syncListenClock();
   }
@@ -565,6 +569,11 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  /// Where the current list was started from, kept with each play.
+  PlaySource playSource = PlaySource.library;
+  PlaySource _listenSource = PlaySource.library;
+  bool _listenShuffled = false;
+
   /// The session in progress (not yet in the log), so stats include it.
   PlayRecord? get currentListen => _currentListen;
 
@@ -572,7 +581,13 @@ class PlayerController extends ChangeNotifier {
     final song = _listenSong;
     final ms = _listenClock.elapsedMilliseconds;
     if (song == null || ms < 1000) return null;
-    return PlayRecord.of(song, _listenStart!, ms);
+    return PlayRecord.of(
+      song,
+      _listenStart!,
+      ms,
+      source: _listenSource,
+      shuffled: _listenShuffled,
+    );
   }
 
   void _savePendingListen() {

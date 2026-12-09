@@ -20,20 +20,29 @@ class PlayRecord {
     required this.genre,
     required this.listenedMs,
     required this.lengthMs,
+    this.source,
+    this.shuffled,
   });
 
-  factory PlayRecord.of(Song song, DateTime start, int listenedMs) =>
-      PlayRecord(
-        start: start,
-        songId: song.id,
-        fileName: song.key, // CUE tracks of one file stay apart
-        title: song.title,
-        artist: song.artist,
-        album: song.album,
-        genre: song.genre,
-        listenedMs: listenedMs,
-        lengthMs: song.duration.inMilliseconds,
-      );
+  factory PlayRecord.of(
+    Song song,
+    DateTime start,
+    int listenedMs, {
+    PlaySource? source,
+    bool? shuffled,
+  }) => PlayRecord(
+    start: start,
+    songId: song.id,
+    fileName: song.key, // CUE tracks of one file stay apart
+    title: song.title,
+    artist: song.artist,
+    album: song.album,
+    genre: song.genre,
+    listenedMs: listenedMs,
+    lengthMs: song.duration.inMilliseconds,
+    source: source,
+    shuffled: shuffled,
+  );
 
   factory PlayRecord.fromJson(Map<String, dynamic> json) => PlayRecord(
     start: DateTime.fromMillisecondsSinceEpoch(json['t'] as int),
@@ -45,6 +54,8 @@ class PlayRecord {
     genre: json['g'] as String,
     listenedMs: json['ms'] as int,
     lengthMs: json['len'] as int,
+    source: PlaySource.values.asNameMap()[json['src']],
+    shuffled: json['sh'] as bool?,
   );
 
   final DateTime start;
@@ -56,6 +67,19 @@ class PlayRecord {
   final String genre;
   final int listenedMs;
   final int lengthMs;
+
+  /// Where playback was started; null for plays logged before this was kept.
+  final PlaySource? source;
+  final bool? shuffled;
+
+  /// The file's format from its name, e.g. "FLAC"; empty when unknown.
+  String get format {
+    final name = fileName.split('#').first; // CUE tracks end in #n
+    final dot = name.lastIndexOf('.');
+    return dot < 0 || dot == name.length - 1
+        ? ''
+        : name.substring(dot + 1).toUpperCase();
+  }
 
   /// Spotify's rule: a play counts after 30 s, or half of a shorter song.
   bool get countsAsPlay {
@@ -76,7 +100,22 @@ class PlayRecord {
     'g': genre,
     'ms': listenedMs,
     'len': lengthMs,
+    'src': ?source?.name,
+    'sh': ?shuffled,
   };
+}
+
+/// Where a play was started from.
+enum PlaySource {
+  library('Library'),
+  browse('Albums, artists and folders'),
+  playlist('Playlists'),
+  smart('Smart playlists'),
+  audiobook('Audiobooks');
+
+  const PlaySource(this.label);
+
+  final String label;
 }
 
 /// Append-only log of [PlayRecord]s, one JSON object per line in the app's

@@ -402,7 +402,11 @@ class _MusicHomePageState extends State<MusicHomePage>
 
   Future<void> _play(Song song) async {
     try {
-      await _player.playAt(_playOrder.indexOf(song), order: _playOrder);
+      await _player.playAt(
+        _playOrder.indexOf(song),
+        order: _playOrder,
+        source: PlaySource.library,
+      );
       if (mounted) _openNowPlaying();
     } on PlayerException catch (error) {
       _showMessage('Could not play ${song.format}: ${error.message}');
@@ -3923,8 +3927,11 @@ class SongCollectionPage extends StatefulWidget {
     this.playlist,
     this.actions = const [],
     this.albumOrder = false,
+    this.source = PlaySource.browse,
   });
 
+  /// Kept with each play, for the stats.
+  final PlaySource source;
   final String title;
   final String subtitle;
   final List<Song> songs;
@@ -4094,7 +4101,13 @@ class _SongCollectionPageState extends State<SongCollectionPage>
         if (selecting) return toggleSelected(song);
         // Next/previous follow this page's order, not the whole library.
         try {
-          await player.playAt(index, order: songs);
+          await player.playAt(
+            index,
+            order: songs,
+            source: widget.playlist != null
+                ? PlaySource.playlist
+                : widget.source,
+          );
         } catch (_) {
           return _notify('This audio file could not be played.');
         }
@@ -4749,6 +4762,7 @@ class _SmartPlaylistPageState extends State<_SmartPlaylistPage> {
       subtitle: _trackCount(_songs.length),
       songs: _songs,
       player: widget.player,
+      source: PlaySource.smart,
       actions: [
         IconButton(
           tooltip: 'Make a new one',
