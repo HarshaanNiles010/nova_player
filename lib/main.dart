@@ -50,11 +50,13 @@ class _NovaAppState extends State<NovaApp> {
           _themes.preset,
           Brightness.light,
           fontFamily: _themes.font.family,
+          partFont: _themes.familyOf,
         ),
         darkTheme: NovaTheme.build(
           _themes.preset,
           Brightness.dark,
           fontFamily: _themes.font.family,
+          partFont: _themes.familyOf,
         ),
         themeMode: _themes.mode,
         builder: (context, child) {

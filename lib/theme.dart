@@ -17,6 +17,7 @@ class AppThemePreset {
     required this.foreground,
     required this.primary,
     required this.secondary,
+    this.parts = const {},
   });
 
   /// Colors are "#RRGGBB" strings, as in themes/catalog.json.
@@ -38,6 +39,17 @@ class AppThemePreset {
       foreground: color('foreground'),
       primary: color('primary'),
       secondary: color('secondary'),
+      parts: {
+        for (final MapEntry(:key, :value)
+            in ((json['parts'] as Map<String, dynamic>?) ?? {}).entries)
+          // Parts this version doesn't know are skipped.
+          ?ThemePart.values.asNameMap()[key]: (
+            color: (value as Map<String, dynamic>)['color'] is String
+                ? _hexColor(value['color'] as String)
+                : null,
+            font: value['font'] as String?,
+          ),
+      },
     );
   }
 
@@ -53,8 +65,19 @@ class AppThemePreset {
       'foreground': hex(foreground),
       'primary': hex(primary),
       'secondary': hex(secondary),
+      if (parts.isNotEmpty)
+        'parts': {
+          for (final MapEntry(:key, :value) in parts.entries)
+            key.name: {
+              if (value.color case final color?) 'color': hex(color),
+              'font': ?value.font,
+            },
+        },
     };
   }
+
+  /// Made in the Create theme page, so it can be edited.
+  bool get isCustom => id.startsWith('custom_');
 
   final String id;
   final String name;
@@ -64,6 +87,145 @@ class AppThemePreset {
   final Color foreground;
   final Color primary;
   final Color secondary;
+
+  /// Colors and fonts for single parts of the app; parts not here follow the theme.
+  final Map<ThemePart, PartStyle> parts;
+}
+
+Color _hexColor(String text) {
+  final hex = text.replaceFirst('#', '');
+  if (hex.length != 6) throw FormatException('Bad color $hex');
+  return Color(0xFF000000 | int.parse(hex, radix: 16));
+}
+
+/// A part's own color, and font as an [AppFont] id; null follows the theme.
+typedef PartStyle = ({Color? color, String? font});
+
+/// How a part's color is used: as its background, its accent or its text.
+enum PartRole { surface, accent, text }
+
+/// Parts of the app a custom theme can give their own color and font.
+enum ThemePart {
+  searchBar('Search bar', PartRole.surface),
+  miniPlayer('Mini player', PartRole.surface),
+  drawer('Side menu', PartRole.surface),
+  progressBar('Progress bar', PartRole.accent),
+  playerControls('Player buttons', PartRole.accent),
+  nowPlaying('Now playing title', PartRole.text),
+  lyrics('Lyrics', PartRole.text),
+  songList('Song list', PartRole.text);
+
+  const ThemePart(this.label, this.role);
+
+  final String label;
+  final PartRole role;
+
+  String get colorHint => switch (role) {
+    PartRole.surface =>
+      'Background; text turns black or white to stay readable',
+    PartRole.accent => 'Fill and icon color',
+    PartRole.text => 'Text color',
+  };
+}
+
+/// The current theme's part styles, with fonts resolved to family names.
+class NovaParts extends ThemeExtension<NovaParts> {
+  const NovaParts(this.parts);
+
+  final Map<ThemePart, PartStyle> parts;
+
+  @override
+  NovaParts copyWith({Map<ThemePart, PartStyle>? parts}) =>
+      NovaParts(parts ?? this.parts);
+
+  @override
+  NovaParts lerp(NovaParts? other, double t) =>
+      t < 0.5 ? this : (other ?? this);
+}
+
+/// Black or white, whichever reads better on [color].
+Color readableOn(Color color) =>
+    ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+    ? Colors.white
+    : Colors.black;
+
+/// WCAG contrast ratio, 1 to 21; 4.5 and up reads well.
+double contrastRatio(Color a, Color b) {
+  final (light, dark) = (a.computeLuminance(), b.computeLuminance());
+  final high = light > dark ? light : dark;
+  final low = light > dark ? dark : light;
+  return (high + 0.05) / (low + 0.05);
+}
+
+/// Draws [child] with [part]'s own color and font from the theme, if it has any.
+class ThemedPart extends StatelessWidget {
+  const ThemedPart(this.part, {super.key, required this.child});
+
+  final ThemePart part;
+  final Widget child;
+
+  static PartStyle? styleOf(BuildContext context, ThemePart part) =>
+      Theme.of(context).extension<NovaParts>()?.parts[part];
+
+  @override
+  Widget build(BuildContext context) {
+    final style = styleOf(context, part);
+    if (style == null) return child;
+    var theme = Theme.of(context);
+    Color? text;
+    if (style.color case final color?) {
+      final on = readableOn(color);
+      final scheme = theme.colorScheme;
+      text = part.role == PartRole.surface ? on : color;
+      theme = theme.copyWith(
+        colorScheme: switch (part.role) {
+          PartRole.surface => scheme.copyWith(
+            surface: color,
+            surfaceContainer: color,
+            surfaceContainerHigh: color,
+            onSurface: on,
+            onSurfaceVariant: on.withValues(alpha: 0.7),
+          ),
+          PartRole.accent => scheme.copyWith(
+            primary: color,
+            onPrimary: on,
+            onSurface: color,
+            onSurfaceVariant: color,
+            secondaryContainer: color.withValues(alpha: 0.25),
+            onSecondaryContainer: color,
+          ),
+          PartRole.text => scheme.copyWith(
+            onSurface: color,
+            onSurfaceVariant: color.withValues(alpha: 0.7),
+          ),
+        },
+        drawerTheme: part.role == PartRole.surface
+            ? theme.drawerTheme.copyWith(backgroundColor: color)
+            : null,
+        inputDecorationTheme: part.role == PartRole.surface
+            ? theme.inputDecorationTheme.copyWith(fillColor: color)
+            : null,
+        iconTheme: theme.iconTheme.copyWith(color: text),
+        // The text theme has the theme's foreground baked in.
+        textTheme: theme.textTheme.apply(bodyColor: text, displayColor: text),
+      );
+    }
+    if (style.font case final font?) {
+      theme = theme.copyWith(
+        textTheme: theme.textTheme.apply(fontFamily: font),
+      );
+    }
+    return Theme(
+      data: theme,
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: text, fontFamily: style.font),
+        child: IconTheme.merge(
+          data: IconThemeData(color: text),
+          child: child,
+        ),
+      ),
+    );
+  }
 }
 
 const appThemes = [
@@ -508,6 +670,7 @@ class ThemeController extends ChangeNotifier {
   Future<void> installFont(
     String name, {
     Future<void> Function()? download,
+    bool select = true,
   }) async {
     await (download ?? () => downloadFont(name))();
     final font = AppFont.downloaded(name);
@@ -519,8 +682,17 @@ class ThemeController extends ChangeNotifier {
       font,
     ];
     await _saveFonts();
-    await selectFont(font);
+    if (select) {
+      await selectFont(font);
+    } else {
+      notifyListeners();
+    }
   }
+
+  /// The family to draw a part's font with; 'Roboto' is Android's own font.
+  String? familyOf(String fontId) => fontId == 'system'
+      ? 'Roboto'
+      : allFonts.where((font) => font.id == fontId).firstOrNull?.family;
 
   Future<void> removeFont(AppFont font) async {
     downloadedFonts = downloadedFonts
@@ -557,6 +729,7 @@ abstract final class NovaTheme {
     AppThemePreset preset,
     Brightness brightness, {
     String? fontFamily,
+    String? Function(String fontId)? partFont,
   }) {
     final generated = ColorScheme.fromSeed(
       seedColor: preset.primary,
@@ -581,6 +754,15 @@ abstract final class NovaTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: background,
       fontFamily: fontFamily,
+      extensions: [
+        NovaParts({
+          for (final MapEntry(:key, :value) in preset.parts.entries)
+            key: (
+              color: value.color,
+              font: value.font == null ? null : partFont?.call(value.font!),
+            ),
+        }),
+      ],
       // The explicit textTheme overrides ThemeData.fontFamily, so apply it here too.
       textTheme: Typography.material2021(platform: TargetPlatform.android).black
           .apply(
