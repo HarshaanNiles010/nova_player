@@ -128,12 +128,14 @@ class ListeningHistory {
   static const _channel = MethodChannel('com.novaplayer/music_library');
   static const _pendingKey = 'listening_pending';
 
-  Future<File>? _file;
+  File? _file;
   Future<void> _writes = Future.value();
 
-  Future<File> _logFile() => _file ??= _channel
-      .invokeMethod<String>('getFilesDir')
-      .then((dir) => File('$dir/listening_history.jsonl'));
+  /// Cached only once found: a failed lookup used to stick for the session,
+  /// breaking stats, most played and new plays until the app restarted.
+  Future<File> _logFile() async => _file ??= File(
+    '${await _channel.invokeMethod<String>('getFilesDir')}/listening_history.jsonl',
+  );
 
   /// Serialises writes so concurrent appends never interleave.
   Future<void> _enqueue(Future<void> Function() write) =>
