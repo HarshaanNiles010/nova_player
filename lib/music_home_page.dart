@@ -5985,7 +5985,11 @@ class _RecentlyPlayed extends StatefulWidget {
 }
 
 class _RecentlyPlayedState extends State<_RecentlyPlayed> {
-  late final _history = ListeningHistory.instance.load();
+  // The song playing now is only logged when it ends; count it already,
+  // like Smart Playlists and Your Stats do.
+  late final _history = ListeningHistory.instance.load().then(
+    (history) => [...history, ?widget.controller.currentListen],
+  );
 
   Future<void> _play(Song song) async {
     final controller = widget.controller;
