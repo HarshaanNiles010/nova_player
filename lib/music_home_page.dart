@@ -5154,6 +5154,16 @@ Future<void> showSongActions(
               ),
               if (Theme.of(context).platform == TargetPlatform.android)
                 ListTile(
+                  leading: const Icon(Icons.add_photo_alternate_outlined),
+                  title: const Text('Use an image from your phone'),
+                  subtitle: const Text('As the cover of the whole album'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _coverFromPhone(song, player.library).then(notify);
+                  },
+                ),
+              if (Theme.of(context).platform == TargetPlatform.android)
+                ListTile(
                   leading: const Icon(Icons.save_as_outlined),
                   title: const Text('Write lyrics and cover into file'),
                   subtitle: const Text('So other players and devices see them'),
@@ -5534,6 +5544,21 @@ Future<void> _chooseCover(
     notify('${choice.title} has no cover. Pick another.');
   } catch (_) {
     notify('Could not download the cover. Check your connection.');
+  }
+}
+
+/// Lets the user pick an image on the phone and saves it as the cover of
+/// [song]'s album, like a downloaded one.
+Future<String> _coverFromPhone(Song song, List<Song> library) async {
+  try {
+    final image = await MusicLibrary().pickImage();
+    if (image == null) return 'No image picked.';
+    for (final track in _albumOf(song, library)) {
+      await MusicLibrary().saveCover(track, image);
+    }
+    return 'Cover set for ${song.album}.';
+  } on PlatformException catch (error) {
+    return error.message ?? 'Could not use that image.';
   }
 }
 
