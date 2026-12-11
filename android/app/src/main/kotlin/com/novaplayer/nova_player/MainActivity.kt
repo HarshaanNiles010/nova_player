@@ -44,7 +44,7 @@ class MainActivity : AudioServiceActivity() {
     private var pendingFile: Pair<MethodChannel.Result, String?>? = null
     private var pendingTrashResult: MethodChannel.Result? = null
     // Songs waiting for the user's OK to change their files.
-    private var pendingTagWrite: Pair<List<Map<String, String?>>, MethodChannel.Result>? = null
+    private var pendingTagWrite: Pair<List<Map<String, Any?>>, MethodChannel.Result>? = null
     private var pendingCaptureResult: MethodChannel.Result? = null
 
     // Library scans read many files; keep them off the UI thread and in order.
@@ -274,7 +274,7 @@ class MainActivity : AudioServiceActivity() {
                 }
                 "rescanStorage" -> rescanStorage(result)
                 "writeIntoFiles" -> writeIntoFiles(
-                    call.argument<List<Map<String, String?>>>("songs") ?: emptyList(),
+                    call.argument<List<Map<String, Any?>>>("songs") ?: emptyList(),
                     result
                 )
                 "trashSongs" -> trashSongs(
@@ -504,12 +504,12 @@ class MainActivity : AudioServiceActivity() {
     }
 
     /** Asks once to change every song's file, then writes their lyrics and saved covers. */
-    private fun writeIntoFiles(songs: List<Map<String, String?>>, result: MethodChannel.Result) {
+    private fun writeIntoFiles(songs: List<Map<String, Any?>>, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             result.error("UNSUPPORTED", "Writing into files needs Android 11 or newer.", null)
             return
         }
-        val media = songs.mapNotNull { it["uri"] }.map(Uri::parse)
+        val media = songs.mapNotNull { it["uri"] as String? }.map(Uri::parse)
             .filter { it.authority == MediaStore.AUTHORITY }
         if (media.isEmpty()) {
             runTagWrites(songs, result)
@@ -524,19 +524,24 @@ class MainActivity : AudioServiceActivity() {
     }
 
     /** Answers how many files were written and the first error, if any. */
-    private fun runTagWrites(songs: List<Map<String, String?>>, result: MethodChannel.Result) {
+    private fun runTagWrites(songs: List<Map<String, Any?>>, result: MethodChannel.Result) {
         libraryExecutor.execute {
             var written = 0
             var error: String? = null
             val paths = mutableListOf<String>()
             for (song in songs) {
-                val fileName = song["fileName"] ?: continue
+                val fileName = song["fileName"] as String? ?: continue
+                val lyrics = song["lyrics"] as String?
+                @Suppress("UNCHECKED_CAST")
+                val set = song["set"] as Map<String, String>? ?: emptyMap()
+                @Suppress("UNCHECKED_CAST")
+                val fill = song["fill"] as Map<String, String>? ?: emptyMap()
                 val cover = lrcFolder.savedCover(fileName)
-                if (song["lyrics"].isNullOrBlank() && cover == null) continue
+                if (lyrics.isNullOrBlank() && cover == null && set.isEmpty() && fill.isEmpty()) continue
                 try {
-                    TagWriter.write(this, Uri.parse(song["uri"]), fileName, song["lyrics"], cover)
+                    TagWriter.write(this, Uri.parse(song["uri"] as String), fileName, lyrics, cover, set, fill)
                     written++
-                    song["path"]?.takeIf { it.isNotEmpty() }?.let(paths::add)
+                    (song["path"] as String?)?.takeIf { it.isNotEmpty() }?.let(paths::add)
                 } catch (e: Exception) {
                     if (error == null) error = "$fileName: ${e.message ?: e.javaClass.simpleName}"
                 }

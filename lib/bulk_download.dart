@@ -11,10 +11,7 @@ import 'music_library.dart';
 import 'quality_scan.dart';
 import 'song.dart';
 
-/// Downloads covers for albums that have none and lyrics for songs that have
-/// none, across the whole library. Started by hand from Settings. Never
-/// replaces anything: songs with a cover or lyrics are skipped.
-/// One album's cover, or one song's lyrics.
+/// One album's cover and tags, or one song's lyrics.
 typedef BulkTask = ({List<Song> songs, bool cover});
 
 /// [tasks] as JSON: [cover, [song ids]] each.
@@ -41,6 +38,64 @@ List<BulkTask> decodeTasks(String json, List<Song> library) {
 
 const _leftKey = 'bulk_download_left';
 
+/// The spelling most songs use for each artist, by lower-case name.
+Map<String, String> commonSpellings(List<Song> library) {
+  final counts = <String, Map<String, int>>{};
+  for (final song in library) {
+    for (final name in [song.artist, song.albumArtist]) {
+      if (name == 'Unknown artist') continue;
+      final spellings = counts[name.toLowerCase()] ??= {};
+      spellings[name] = (spellings[name] ?? 0) + 1;
+    }
+  }
+  return {
+    for (final MapEntry(:key, :value) in counts.entries)
+      key: value.entries.reduce((a, b) => b.value > a.value ? b : a).key,
+  };
+}
+
+/// Tags found for [song]'s album, to fill where its file has none.
+Map<String, String> fillFrom(AlbumTags tags, Song song) => {
+  'year': ?tags.year,
+  'genre': ?tags.genre,
+  'albumArtist': ?tags.albumArtist,
+  if (tags.tracks[plainTitle(song.title)] case final number?)
+    'track': '$number',
+};
+
+/// Text tags to write into [song]'s file: its in-app edits when [edited],
+/// its artists in their [spellings], and [fill] where the file has none.
+/// None for CUE tracks, which share one file.
+({Map<String, String> set, Map<String, String> fill}) fileTags(
+  Song song, {
+  required Map<String, String> spellings,
+  required bool edited,
+  Map<String, String> fill = const {},
+}) {
+  if (song.cueTrack > 0) return (set: const {}, fill: const {});
+  final set = <String, String>{
+    if (edited) ...{
+      'title': song.title,
+      'artist': song.artist,
+      'album': song.album,
+      'albumArtist': song.albumArtist,
+    },
+  };
+  for (final (field, name) in [
+    ('artist', song.artist),
+    ('albumArtist', song.albumArtist),
+  ]) {
+    if (spellings[name.toLowerCase()] case final common? when common != name) {
+      set[field] = common;
+    }
+  }
+  return (set: set, fill: fill);
+}
+
+/// Downloads covers for albums that have none and lyrics for songs that have
+/// none, for the library or one artist or album. Started by hand from
+/// Settings. Never replaces downloads: songs with a cover or lyrics are
+/// skipped. With [embed], then writes them and tidier tags into the files.
 class BulkDownload extends ChangeNotifier {
   BulkDownload._();
 
@@ -48,6 +103,9 @@ class BulkDownload extends ChangeNotifier {
 
   bool covers = true;
   bool lyrics = true;
+
+  /// Also write covers, lyrics and tags into the files when done.
+  bool embed = false;
 
   bool running = false;
   bool _stop = false;
@@ -59,11 +117,30 @@ class BulkDownload extends ChangeNotifier {
   int notFound = 0;
   String? stoppedBecause;
 
-  void choose({bool? covers, bool? lyrics}) {
+  void choose({bool? covers, bool? lyrics, bool? embed}) {
     this.covers = covers ?? this.covers;
     this.lyrics = lyrics ?? this.lyrics;
+    this.embed = embed ?? this.embed;
     notifyListeners();
   }
+
+  /// The whole library, for each artist's common spelling.
+  List<Song> _library = const [];
+
+  /// Songs of the last run, and what it found to write into their files.
+  List<Song> _runSongs = const [];
+  final _fills = <String, Map<String, String>>{};
+  final _lyricsSaved = <String>{};
+
+  List<Song> _pendingSongs = const [];
+  Map<String, ({Map<String, String> set, Map<String, String> fill})>
+  _pendingTags = const {};
+
+  /// Files waiting for [writeFiles].
+  int get pendingWrite => _pendingSongs.length;
+  bool writing = false;
+  String? writeMessage;
+  int tagsFound = 0;
 
   /// Work not done in the last run: the sites could not be reached, or it
   /// was stopped first. [retry] does only these.
@@ -86,10 +163,12 @@ class BulkDownload extends ChangeNotifier {
         encodeTasks(left),
       );
 
-  Future<void> start(List<Song> library) {
+  /// Runs for [songs], part of the whole [library].
+  Future<void> start(List<Song> songs, {required List<Song> library}) {
+    _library = library;
     final albums = <String, List<Song>>{};
-    if (covers) {
-      for (final song in library) {
+    if (covers || embed) {
+      for (final song in songs) {
         if (song.album == 'Unknown album') continue;
         (albums['${song.album}\u0000${song.albumArtist}'] ??= []).add(song);
       }
@@ -97,19 +176,26 @@ class BulkDownload extends ChangeNotifier {
     return _run([
       for (final album in albums.values) (songs: album, cover: true),
       if (lyrics)
-        for (final song in library) (songs: [song], cover: false),
+        for (final song in songs) (songs: [song], cover: false),
     ]);
   }
 
-  Future<void> retry() => _run(_left);
+  Future<void> retry({required List<Song> library}) {
+    _library = library;
+    return _run(_left);
+  }
 
   Future<void> _run(List<BulkTask> tasks) async {
     if (running || QualityScan.instance.running || tasks.isEmpty) return;
     running = true;
     _stop = false;
-    done = coversSaved = lyricsSaved = notFound = 0;
+    done = coversSaved = lyricsSaved = notFound = tagsFound = 0;
     total = tasks.length;
     stoppedBecause = null;
+    writeMessage = null;
+    _runSongs = {for (final task in tasks) ...task.songs}.toList();
+    _fills.clear();
+    _lyricsSaved.clear();
     final failed = <BulkTask>[];
     notifyListeners();
     _service.setMethodCallHandler((call) async {
@@ -122,13 +208,13 @@ class BulkDownload extends ChangeNotifier {
         final task = tasks[next];
         final first = task.songs.first;
         current = task.cover
-            ? 'Cover of ${first.album}'
+            ? 'Album ${first.album}'
             : 'Lyrics of ${first.title}';
         notifyListeners();
         unawaited(_notify());
         try {
           if (task.cover) {
-            await _cover(task.songs);
+            await _album(task.songs);
           } else {
             await _lyrics(first);
           }
@@ -151,6 +237,7 @@ class BulkDownload extends ChangeNotifier {
       _left = [...failed, ...tasks.skip(next)];
       _restored = true; // newer than anything saved
       await _saveLeft(_left);
+      if (embed) _preparePending();
       running = false;
       current = '';
       await _hide();
@@ -158,23 +245,46 @@ class BulkDownload extends ChangeNotifier {
     }
   }
 
-  /// Throws when no cover site could be reached.
-  Future<void> _cover(List<Song> album) async {
+  /// Looks [album] up when it lacks a cover, or (with [embed]) a year,
+  /// genre or track numbers; saves the cover and keeps the tags for later.
+  Future<void> _album(List<Song> album) async {
     final first = album.first;
-    if (MusicLibrary.hasCover(first) ||
-        await MusicLibrary().loadThumbnail(first, 64) != null) {
-      return; // has art, saved or in the file
-    }
+    final needCover =
+        covers &&
+        !MusicLibrary.hasCover(first) &&
+        await MusicLibrary().loadThumbnail(first, 64) == null;
+    final needTags =
+        embed &&
+        album.any(
+          (song) =>
+              song.cueTrack == 0 &&
+              (song.year == 'Unknown year' ||
+                  song.genre == 'Unknown genre' ||
+                  song.track == 0),
+        );
+    if (!needCover && !needTags) return;
     try {
-      final cover = await downloadMatchingCover(first);
-      if (cover == null) {
+      final found = await fetchMatchingAlbum(
+        first,
+        cover: needCover,
+        tags: needTags,
+      );
+      if (found == null) {
         notFound++;
         return;
       }
-      for (final track in album) {
-        await MusicLibrary().saveCover(track, cover);
+      if (found.cover case final cover?) {
+        for (final track in album) {
+          await MusicLibrary().saveCover(track, cover);
+        }
+        coversSaved++;
       }
-      coversSaved++;
+      if (found.tags case final tags?) {
+        for (final song in album) {
+          _fills[song.id] = fillFrom(tags, song);
+        }
+        tagsFound++;
+      }
     } finally {
       // MusicBrainz allows one request per second.
       await Future<void>.delayed(const Duration(seconds: 1));
@@ -191,11 +301,84 @@ class BulkDownload extends ChangeNotifier {
       notFound++;
     } else {
       await MusicLibrary().saveDownloadedLyrics(song, found);
+      _lyricsSaved.add(song.id);
       lyricsSaved++;
     }
   }
 
   void stop() => _stop = true;
+
+  /// Picks the songs of the last run with something to write: a saved
+  /// cover, lyrics downloaded now, in-app tag edits, another spelling of
+  /// their artist, or tags to fill.
+  void _preparePending() {
+    final spellings = commonSpellings(_library);
+    final songs = <Song>[];
+    final tags =
+        <String, ({Map<String, String> set, Map<String, String> fill})>{};
+    for (final song in _runSongs) {
+      final t = fileTags(
+        song,
+        spellings: spellings,
+        edited: MusicLibrary.hasEditedTags(song),
+        fill: _fills[song.id] ?? const {},
+      );
+      final hasTags = t.set.isNotEmpty || t.fill.isNotEmpty;
+      if (hasTags ||
+          MusicLibrary.hasCover(song) ||
+          _lyricsSaved.contains(song.id)) {
+        songs.add(song);
+        if (hasTags) tags[song.id] = t;
+      }
+    }
+    _pendingSongs = songs;
+    _pendingTags = tags;
+  }
+
+  /// Writes the last run's covers, lyrics and tags into the files; Android
+  /// asks first, once for every 500 files.
+  Future<void> writeFiles() async {
+    if (writing || _pendingSongs.isEmpty) return;
+    writing = true;
+    writeMessage = null;
+    notifyListeners();
+    var written = 0;
+    String? error;
+    var declined = false;
+    try {
+      for (var i = 0; i < _pendingSongs.length; i += 500) {
+        final chunk = _pendingSongs.sublist(
+          i,
+          i + 500 > _pendingSongs.length ? _pendingSongs.length : i + 500,
+        );
+        final answer = await MusicLibrary().writeIntoFiles(
+          chunk,
+          tags: _pendingTags,
+        );
+        if (answer == null) {
+          declined = true;
+          break;
+        }
+        written += answer.written;
+        error ??= answer.error;
+      }
+      writeMessage = declined && written == 0
+          ? 'Nothing written: Android was not allowed to change the files.'
+          : 'Wrote into $written ${written == 1 ? 'file' : 'files'}'
+                '${error == null ? '' : '. Some could not be written: $error'}';
+      if (!declined) {
+        _pendingSongs = const [];
+        _pendingTags = const {};
+      }
+    } on PlatformException catch (e) {
+      writeMessage = e.message ?? 'Could not write into the files.';
+    } finally {
+      writing = false;
+      // The files' new tags show once the library reads them again.
+      if (written > 0) MusicLibrary.libraryChanged.value++;
+      notifyListeners();
+    }
+  }
 
   // The notification that keeps Nova running meanwhile (Android); shared with
   // the quality scan, so only one of them runs at a time.
@@ -306,8 +489,30 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
   /// Null: the whole library.
   BulkScope? _scope;
 
+  var _wasRunning = false;
+
+  @override
+  void initState() {
+    super.initState();
+    BulkDownload.instance.addListener(_runChanged);
+  }
+
+  /// A run that ends with this page open asks to write right away; Android
+  /// can only ask while Nova is on screen, else the button waits.
+  void _runChanged() {
+    final bulk = BulkDownload.instance;
+    if (_wasRunning &&
+        !bulk.running &&
+        bulk.pendingWrite > 0 &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      bulk.writeFiles();
+    }
+    _wasRunning = bulk.running;
+  }
+
   @override
   void dispose() {
+    BulkDownload.instance.removeListener(_runChanged);
     _search.dispose();
     super.dispose();
   }
@@ -408,6 +613,19 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
               value: bulk.lyrics,
               onChanged: bulk.running ? null : (on) => bulk.choose(lyrics: on),
             ),
+            SwitchListTile(
+              title: const Text('Write into the files'),
+              subtitle: const Text(
+                'When done, put covers and lyrics inside the songs, fill in '
+                'missing year, genre, album artist and track number, write '
+                'your tag edits, and use one spelling per artist. Android '
+                'asks first; each file is changed on a copy',
+              ),
+              value: bulk.embed,
+              onChanged: bulk.running || bulk.writing
+                  ? null
+                  : (on) => bulk.choose(embed: on),
+            ),
             const SizedBox(height: 8),
             Card(
               child: Padding(
@@ -444,6 +662,30 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
                         'lyrics saved · ${bulk.notFound} not found',
                       ),
                     ],
+                    if (bulk.tagsFound > 0) ...[
+                      const SizedBox(height: 4),
+                      Text('Missing tags found for ${bulk.tagsFound} albums'),
+                    ],
+                    if (bulk.writing) ...[
+                      const SizedBox(height: 12),
+                      const LinearProgressIndicator(),
+                      const SizedBox(height: 8),
+                      const Text('Writing into the files...'),
+                    ] else if (bulk.pendingWrite > 0 && !bulk.running) ...[
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: bulk.writeFiles,
+                        icon: const Icon(Icons.save_as_outlined),
+                        label: Text(
+                          'Write into ${bulk.pendingWrite} '
+                          '${bulk.pendingWrite == 1 ? 'file' : 'files'}',
+                        ),
+                      ),
+                    ],
+                    if (bulk.writeMessage case final message?) ...[
+                      const SizedBox(height: 8),
+                      Text(message),
+                    ],
                     if (bulk.stoppedBecause case final reason?) ...[
                       const SizedBox(height: 8),
                       Text(reason),
@@ -455,6 +697,8 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
                         icon: const Icon(Icons.stop_rounded),
                         label: const Text('Stop'),
                       )
+                    else if (bulk.writing)
+                      const SizedBox.shrink()
                     else if (QualityScan.instance.running)
                       Text(
                         'Waiting for the quality scan to finish.',
@@ -467,15 +711,19 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
                         children: [
                           if (bulk.left > 0)
                             FilledButton.icon(
-                              onPressed: bulk.retry,
+                              onPressed: () =>
+                                  bulk.retry(library: widget.library),
                               icon: const Icon(Icons.refresh_rounded),
                               label: Text('Retry ${bulk.left} left'),
                             ),
                           (bulk.left == 0
                               ? FilledButton.icon
                               : OutlinedButton.icon)(
-                            onPressed: bulk.covers || bulk.lyrics
-                                ? () => bulk.start(_songs)
+                            onPressed: bulk.covers || bulk.lyrics || bulk.embed
+                                ? () => bulk.start(
+                                    _songs,
+                                    library: widget.library,
+                                  )
                                 : null,
                             icon: const Icon(Icons.download_rounded),
                             label: Text(

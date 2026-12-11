@@ -229,10 +229,14 @@ class MusicLibrary {
   }
 
   /// Writes each song's lyrics and downloaded cover into its file's tags,
-  /// after the user allows it. Null when they decline.
+  /// after the user allows it. Null when they decline. [tags] by song id:
+  /// text tags to always [set], and to [fill] only where the file has none
+  /// (keys: title, artist, album, albumArtist, year, genre, track).
   Future<({int written, String? error})?> writeIntoFiles(
-    List<Song> songs,
-  ) async {
+    List<Song> songs, {
+    Map<String, ({Map<String, String> set, Map<String, String> fill})> tags =
+        const {},
+  }) async {
     final answer = await _channel.invokeMapMethod<String, Object?>(
       'writeIntoFiles',
       {
@@ -246,6 +250,10 @@ class MusicLibrary {
               'lyrics': song.cueTrack > 0
                   ? null
                   : await loadLyrics(song, remember: false),
+              if (tags[song.id] case final t?) ...{
+                'set': t.set,
+                'fill': t.fill,
+              },
             },
         ],
       },

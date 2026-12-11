@@ -326,6 +326,9 @@ String? lyricsOvhLyrics(Object? json) {
 /// the picker and the [full] size to save.
 typedef CoverChoice = ({
   String source,
+
+  /// The album's id at [source], for [albumTags].
+  String id,
   String title,
   String artist,
   Uri preview,
@@ -355,31 +358,6 @@ Future<List<CoverChoice>> findCovers(Song song) async {
   }
   if (!reached && unreachable != null) throw unreachable;
   return choices.values.toList();
-}
-
-/// The first cover, in [findCovers]' order, whose album and artist match
-/// [song]'s, for downloading without asking; null when none does.
-/// Asks the next source only when the one before has no match, which keeps
-/// well inside iTunes' limit of about 20 searches a minute.
-Future<Uint8List?> downloadMatchingCover(Song song) async {
-  if (song.artist == 'Unknown artist') return null;
-  for (final source in _coverSources) {
-    final List<CoverChoice> choices;
-    try {
-      choices = await source(song);
-    } catch (_) {
-      continue; // unreachable or busy: try the next source
-    }
-    for (final choice in choices) {
-      if (!coverMatches(song, choice)) continue;
-      try {
-        return await downloadCover(choice);
-      } on HttpException {
-        // Listed without an image (the Cover Art Archive lacks some).
-      }
-    }
-  }
-  return null;
 }
 
 /// Whether [choice] is [song]'s album by its album artist, ignoring case,
@@ -429,6 +407,7 @@ Future<List<CoverChoice>> _coverArtArchive(Song song) async {
     for (final group in groups.values.take(8))
       (
         source: 'MusicBrainz',
+        id: group.id,
         title: group.title,
         artist: '',
         preview: _coverArtUrl(group.id, 250),
@@ -460,6 +439,7 @@ List<CoverChoice> deezerCovers(Object? json) => [
       if (item case {'artist': {'name': final String artist}})
         if (item['album'] ?? item
             case {
+              'id': final num id,
               'title': final String title,
               'cover_medium': final String preview,
               'cover_xl': final String full,
@@ -468,6 +448,7 @@ List<CoverChoice> deezerCovers(Object? json) => [
             when !full.contains('/cover//'))
           (
             source: 'Deezer',
+            id: '$id',
             title: title,
             artist: artist,
             preview: Uri.parse(preview),
@@ -494,12 +475,14 @@ List<CoverChoice> itunesCovers(Object? json) => [
   if (json case {'results': final List<dynamic> items})
     for (final item in items)
       if (item case {
+        'collectionId': final num id,
         'collectionName': final String title,
         'artistName': final String artist,
         'artworkUrl100': final String art,
       })
         (
           source: 'iTunes',
+          id: '$id',
           title: title,
           artist: artist,
           preview: Uri.parse(art.replaceFirst('100x100bb', '250x250bb')),
@@ -509,6 +492,226 @@ List<CoverChoice> itunesCovers(Object? json) => [
 
 /// Throws [HttpException] when that cover is not there.
 Future<Uint8List> downloadCover(CoverChoice choice) => _get(choice.full);
+
+/// What a site knows about an album, for filling in missing tags; tracks
+/// are numbered by [plainTitle].
+typedef AlbumTags = ({
+  String? year,
+  String? genre,
+  String? albumArtist,
+  Map<String, int> tracks,
+});
+
+/// [text] lower-case without punctuation or bracketed parts, for matching
+/// names across sites and tags.
+String plainTitle(String text) => _plain(text);
+
+/// [song]'s album on the sites, in [findCovers]' order: the first cover
+/// found when [cover], and when [tags], the first site's tags with gaps
+/// (often MusicBrainz's genre) filled from the next sites that match.
+/// Null when no site has a match.
+Future<({Uint8List? cover, AlbumTags? tags})?> fetchMatchingAlbum(
+  Song song, {
+  required bool cover,
+  required bool tags,
+}) async {
+  if (song.artist == 'Unknown artist' || !(cover || tags)) return null;
+  Uint8List? image;
+  AlbumTags? merged;
+  bool wantCover() => cover && image == null;
+  bool wantTags() =>
+      tags &&
+      (merged == null ||
+          merged.year == null ||
+          merged.genre == null ||
+          merged.tracks.isEmpty);
+  for (final source in _coverSources) {
+    if (!wantCover() && !wantTags()) break;
+    final List<CoverChoice> choices;
+    try {
+      choices = await source(song);
+    } catch (_) {
+      continue; // unreachable or busy: try the next source
+    }
+    for (final choice in choices) {
+      if (!coverMatches(song, choice)) continue;
+      var used = false;
+      if (wantCover()) {
+        try {
+          image = await downloadCover(choice);
+          used = true;
+        } on HttpException {
+          // Listed without an image (the Cover Art Archive lacks some).
+        }
+      }
+      if (wantTags()) {
+        try {
+          if (await albumTags(choice) case final found?) {
+            merged = mergeAlbumTags(merged, found);
+            used = true;
+          }
+        } catch (_) {}
+      }
+      if (used) break; // one album per site
+    }
+  }
+  if (image == null && merged == null) return null;
+  return (cover: image, tags: merged);
+}
+
+/// [first]'s tags, with what it lacks taken from [then].
+AlbumTags mergeAlbumTags(AlbumTags? first, AlbumTags then) => first == null
+    ? then
+    : (
+        year: first.year ?? then.year,
+        genre: first.genre ?? then.genre,
+        albumArtist: first.albumArtist ?? then.albumArtist,
+        // Numbers from two releases may differ; only one site's are used.
+        tracks: first.tracks.isEmpty ? then.tracks : first.tracks,
+      );
+
+/// [choice]'s year, genre, album artist and track numbers from its site.
+Future<AlbumTags?> albumTags(CoverChoice choice) async {
+  switch (choice.source) {
+    case 'MusicBrainz':
+      // One request a second, after the searches before it.
+      await Future<void>.delayed(const Duration(seconds: 1));
+      return musicBrainzAlbumTags(
+        jsonDecode(
+          utf8.decode(
+            await _get(
+              Uri.https('musicbrainz.org', '/ws/2/release', {
+                'release-group': choice.id,
+                'inc': 'recordings+artist-credits+genres',
+                'limit': '1',
+                'fmt': 'json',
+              }),
+            ),
+          ),
+        ),
+      );
+    case 'iTunes':
+      return itunesAlbumTags(
+        jsonDecode(
+          utf8.decode(
+            await _get(
+              Uri.https('itunes.apple.com', '/lookup', {
+                'id': choice.id,
+                'entity': 'song',
+              }),
+            ),
+          ),
+        ),
+      );
+    case 'Deezer':
+      return deezerAlbumTags(
+        jsonDecode(
+          utf8.decode(
+            await _get(Uri.https('api.deezer.com', '/album/${choice.id}')),
+          ),
+        ),
+      );
+  }
+  return null;
+}
+
+String? _year(Object? date) =>
+    date is String && RegExp(r'^\d{4}').hasMatch(date)
+    ? date.substring(0, 4)
+    : null;
+
+/// A MusicBrainz release browse (one release of the album).
+AlbumTags? musicBrainzAlbumTags(Object? json) {
+  if (json case {'releases': [final Map<String, dynamic> release, ...]}) {
+    final credits = release['artist-credit'] as List<dynamic>? ?? const [];
+    final genres = [...?(release['genres'] as List<dynamic>?)]
+      ..sort(
+        (a, b) => ((b as Map)['count'] as num? ?? 0).compareTo(
+          (a as Map)['count'] as num? ?? 0,
+        ),
+      );
+    return (
+      year: _year(release['date']),
+      genre: genres.isEmpty ? null : _titleCase((genres.first as Map)['name']),
+      albumArtist: credits.isEmpty
+          ? null
+          : [
+              for (final credit in credits)
+                if (credit case {'name': final String name})
+                  '$name${credit['joinphrase'] ?? ''}',
+            ].join(),
+      tracks: {
+        for (final medium in release['media'] as List<dynamic>? ?? const [])
+          for (final track
+              in (medium as Map)['tracks'] as List<dynamic>? ?? const [])
+            if (track case {
+              'title': final String title,
+              'position': final int position,
+            })
+              _plain(title): position,
+      },
+    );
+  }
+  return null;
+}
+
+/// An iTunes lookup of an album with its songs.
+AlbumTags? itunesAlbumTags(Object? json) {
+  if (json case {'results': final List<dynamic> results}) {
+    final album = results
+        .whereType<Map<dynamic, dynamic>>()
+        .where((r) => r['wrapperType'] == 'collection')
+        .firstOrNull;
+    if (album == null) return null;
+    return (
+      year: _year(album['releaseDate']),
+      genre: album['primaryGenreName'] as String?,
+      albumArtist: album['artistName'] as String?,
+      tracks: {
+        for (final r in results)
+          if (r case {
+            'wrapperType': 'track',
+            'trackName': final String title,
+            'trackNumber': final int number,
+          })
+            _plain(title): number,
+      },
+    );
+  }
+  return null;
+}
+
+/// A Deezer album, numbered in its track order.
+AlbumTags? deezerAlbumTags(Object? json) {
+  if (json case {
+    'title': String _,
+    'tracks': {'data': final List<dynamic> data},
+  }) {
+    return (
+      year: _year(json['release_date']),
+      genre: switch (json['genres']) {
+        {'data': [{'name': final String name}, ...]} => name,
+        _ => null,
+      },
+      albumArtist: switch (json['artist']) {
+        {'name': final String name} => name,
+        _ => null,
+      },
+      tracks: {
+        for (final (i, track) in data.indexed)
+          if (track case {'title': final String title}) _plain(title): i + 1,
+      },
+    );
+  }
+  return null;
+}
+
+String? _titleCase(Object? text) => text is String && text.isNotEmpty
+    ? text
+          .split(' ')
+          .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
+          .join(' ')
+    : null;
 
 /// [text] inside a quoted MusicBrainz (Lucene) phrase.
 String _phrase(String text) =>

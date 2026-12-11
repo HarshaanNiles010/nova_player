@@ -72,12 +72,14 @@ void main() {
     final deezer = deezerCovers({
       'data': [
         {
+          'id': 1,
           'title': 'Album',
           'cover_medium': 'https://e/cover/abc/250x250.jpg',
           'cover_xl': 'https://e/cover/abc/1000x1000.jpg',
           'artist': {'name': 'Band'},
         },
         {
+          'id': 2,
           'title': 'No art',
           'cover_medium': 'https://e/images/cover//250x250.jpg',
           'cover_xl': 'https://e/images/cover//1000x1000.jpg',
@@ -85,6 +87,7 @@ void main() {
         },
         {
           'album': {
+            'id': 3,
             'title': 'From a track',
             'cover_medium': 'https://e/cover/def/250x250.jpg',
             'cover_xl': 'https://e/cover/def/1000x1000.jpg',
@@ -98,6 +101,7 @@ void main() {
     final itunes = itunesCovers({
       'results': [
         {
+          'collectionId': 4,
           'collectionName': 'Album',
           'artistName': 'Band',
           'artworkUrl100': 'https://a/x/100x100bb.jpg',
@@ -122,6 +126,7 @@ void main() {
     );
     CoverChoice choice(String title, String artist) => (
       source: 'test',
+      id: '',
       title: title,
       artist: artist,
       preview: Uri(),
