@@ -331,6 +331,17 @@ class MusicLibrary {
   Future<void> openAllFilesAccess() =>
       _channel.invokeMethod<void>('openAllFilesAccess');
 
+  /// The launcher icon in use, one of appIcons' names.
+  Future<String> getAppIcon() async =>
+      await _channel
+          .invokeMethod<String>('getAppIcon')
+          .catchError((Object _) => 'Default') ??
+      'Default';
+
+  /// Switches the launcher icon; the launcher may take a moment to update.
+  Future<void> setAppIcon(String name) =>
+      _channel.invokeMethod<void>('setAppIcon', {'name': name});
+
   /// Lets the user pick an image, as a JPEG at most 1200 pixels across;
   /// null when cancelled.
   Future<Uint8List?> pickImage() =>

@@ -25,6 +25,7 @@ import 'lyrics.dart';
 import 'lyrics_editor_page.dart';
 import 'lyrics_translation.dart';
 import 'm3u.dart';
+import 'app_icons.dart';
 import 'music_library.dart';
 import 'player_controller.dart';
 import 'ratings.dart';
@@ -6490,6 +6491,14 @@ class _SettingsPageState extends State<SettingsPage> {
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => _open('Look & feel', _lookAndFeel),
           ),
+          if (Theme.of(context).platform == TargetPlatform.android)
+            ListTile(
+              leading: const Icon(Icons.apps_rounded),
+              title: const Text('App icon'),
+              subtitle: const Text('Pick the icon on your home screen'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => _open('App icon', (_) => const AppIconPicker()),
+            ),
           ListTile(
             leading: const Icon(Icons.folder_open_rounded),
             title: const Text('Music folders'),

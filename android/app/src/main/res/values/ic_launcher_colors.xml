@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#0E1424</color>
+    <color name="ic_launcher_background_daylight">#E9E2D0</color>
+    <color name="ic_launcher_background_ember">#160A0A</color>
+    <color name="ic_launcher_background_ocean">#0A1F26</color>
+    <color name="ic_launcher_background_vinyl">#1B1B1F</color>
+    <color name="ic_launcher_background_equalizer">#101820</color>
+    <color name="ic_launcher_background_note">#2B1340</color>
+    <color name="ic_launcher_background_play">#0E1424</color>
+    <color name="ic_launcher_background_ripple">#0B2A1E</color>
+    <color name="ic_launcher_background_cassette">#F2C14E</color>
 </resources>

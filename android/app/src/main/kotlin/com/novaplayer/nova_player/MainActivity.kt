@@ -309,6 +309,20 @@ class MainActivity : AudioServiceActivity() {
                     }
                     result.success(null)
                 }
+                "getAppIcon" -> result.success(
+                    appIcons.firstOrNull { iconEnabled(it) } ?: "Default"
+                )
+                "setAppIcon" -> {
+                    val chosen = call.argument<String>("name")
+                    if (chosen !in appIcons) {
+                        result.error("bad_icon", "No icon called $chosen", null)
+                    } else {
+                        // Enable the new one first, so there is always a launcher entry.
+                        setIconEnabled(chosen!!, true)
+                        appIcons.filter { it != chosen }.forEach { setIconEnabled(it, false) }
+                        result.success(null)
+                    }
+                }
                 "openTextFile" -> pickFile(
                     Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
@@ -998,4 +1012,26 @@ class MainActivity : AudioServiceActivity() {
         private const val BACKUP_FOLDER_REQUEST = 1008
         private const val IMAGE_REQUEST = 1009
     }
+
+    private val appIcons = listOf(
+        "Default", "Daylight", "Ember", "Ocean", "Vinyl", "Equalizer", "Note", "Play", "Ripple", "Cassette",
+    )
+
+    private fun iconComponent(name: String) =
+        android.content.ComponentName(this, "$packageName.Icon$name")
+
+    private fun iconEnabled(name: String): Boolean =
+        when (packageManager.getComponentEnabledSetting(iconComponent(name))) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> name == "Default"
+            else -> false
+        }
+
+    private fun setIconEnabled(name: String, enabled: Boolean) =
+        packageManager.setComponentEnabledSetting(
+            iconComponent(name),
+            if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP,
+        )
 }

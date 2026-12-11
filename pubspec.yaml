@@ -61,6 +61,10 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # Previews for Settings > App icon, made by tool/make_icon.py.
+  assets:
+    - assets/app_icons/
+
   fonts:
     - family: JetBrainsMonoNF
       fonts:
