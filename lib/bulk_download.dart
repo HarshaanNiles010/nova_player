@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'downloads.dart';
 import 'music_library.dart';
@@ -13,7 +15,31 @@ import 'song.dart';
 /// none, across the whole library. Started by hand from Settings. Never
 /// replaces anything: songs with a cover or lyrics are skipped.
 /// One album's cover, or one song's lyrics.
-typedef _Task = ({List<Song> songs, bool cover});
+typedef BulkTask = ({List<Song> songs, bool cover});
+
+/// [tasks] as JSON: [cover, [song ids]] each.
+String encodeTasks(List<BulkTask> tasks) => jsonEncode([
+  for (final task in tasks)
+    [task.cover, for (final song in task.songs) song.id],
+]);
+
+/// [encodeTasks]' tasks, with songs no longer in [library] left out.
+List<BulkTask> decodeTasks(String json, List<Song> library) {
+  final byId = {for (final song in library) song.id: song};
+  try {
+    return [
+      for (final item in jsonDecode(json) as List<dynamic>)
+        if (item case [final bool cover, ...final ids])
+          if ([for (final id in ids) ?byId[id]] case final songs
+              when songs.isNotEmpty)
+            (songs: songs, cover: cover),
+    ];
+  } catch (_) {
+    return const []; // damaged: Start over still works
+  }
+}
+
+const _leftKey = 'bulk_download_left';
 
 class BulkDownload extends ChangeNotifier {
   BulkDownload._();
@@ -41,8 +67,24 @@ class BulkDownload extends ChangeNotifier {
 
   /// Work not done in the last run: the sites could not be reached, or it
   /// was stopped first. [retry] does only these.
-  List<_Task> _left = const [];
+  List<BulkTask> _left = const [];
   int get left => _left.length;
+  bool _restored = false;
+
+  /// Reads back what the last run left, so Retry works after a restart.
+  Future<void> restore(List<Song> library) async {
+    if (_restored || running) return;
+    _restored = true;
+    final saved = (await SharedPreferences.getInstance()).getString(_leftKey);
+    if (saved != null) _left = decodeTasks(saved, library);
+    notifyListeners();
+  }
+
+  Future<void> _saveLeft(List<BulkTask> left) async =>
+      (await SharedPreferences.getInstance()).setString(
+        _leftKey,
+        encodeTasks(left),
+      );
 
   Future<void> start(List<Song> library) {
     final albums = <String, List<Song>>{};
@@ -61,14 +103,14 @@ class BulkDownload extends ChangeNotifier {
 
   Future<void> retry() => _run(_left);
 
-  Future<void> _run(List<_Task> tasks) async {
+  Future<void> _run(List<BulkTask> tasks) async {
     if (running || QualityScan.instance.running || tasks.isEmpty) return;
     running = true;
     _stop = false;
     done = coversSaved = lyricsSaved = notFound = 0;
     total = tasks.length;
     stoppedBecause = null;
-    final failed = <_Task>[];
+    final failed = <BulkTask>[];
     notifyListeners();
     _service.setMethodCallHandler((call) async {
       if (call.method == 'stop') stop();
@@ -96,6 +138,10 @@ class BulkDownload extends ChangeNotifier {
           failed.add(task);
         }
         done++;
+        // Saved as it goes, so Retry knows what is left if Nova is closed.
+        if (done % 20 == 0) {
+          await _saveLeft([...failed, ...tasks.skip(next + 1)]);
+        }
         notifyListeners();
       }
       if (offline >= 10) {
@@ -103,6 +149,8 @@ class BulkDownload extends ChangeNotifier {
       }
     } finally {
       _left = [...failed, ...tasks.skip(next)];
+      _restored = true; // newer than anything saved
+      await _saveLeft(_left);
       running = false;
       current = '';
       await _hide();

@@ -6289,12 +6289,15 @@ class _SettingsPageState extends State<SettingsPage> {
                       : 'Fill in missing covers and lyrics for the library',
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        BulkDownloadPage(library: widget.player.library),
-                  ),
-                ),
+                onTap: () {
+                  bulk.restore(widget.player.library);
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          BulkDownloadPage(library: widget.player.library),
+                    ),
+                  );
+                },
               );
             },
           ),
