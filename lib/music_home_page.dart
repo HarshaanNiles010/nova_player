@@ -1080,6 +1080,11 @@ class _MusicHomePageState extends State<MusicHomePage>
                 onLongPress: () => toggleSelected(song),
                 onActions: () =>
                     showSongActions(context, song: song, player: _player),
+                onPlayNext: () => _playNextOne(song),
+                onOtherQueue: () =>
+                    _showAddToQueues(context, [song], _player, _notify),
+                onPlaylist: () => showAddToPlaylist(context, [song]),
+                onTrash: () => _trash([song], _player.library, _notify),
               ),
             );
           },
@@ -1220,6 +1225,10 @@ class SongTile extends StatelessWidget {
     required this.onQueue,
     this.onLongPress,
     this.onActions,
+    this.onPlayNext,
+    this.onPlaylist,
+    this.onOtherQueue,
+    this.onTrash,
     this.selected,
   });
 
@@ -1231,6 +1240,12 @@ class SongTile extends StatelessWidget {
 
   /// Adds "More" to the menu, for lists where long-press selects instead.
   final VoidCallback? onActions;
+
+  /// Each adds its item to the menu when set.
+  final VoidCallback? onPlayNext;
+  final VoidCallback? onPlaylist;
+  final VoidCallback? onOtherQueue;
+  final VoidCallback? onTrash;
 
   /// Whether the song is ticked; null when the list is not selecting.
   final bool? selected;
@@ -1360,14 +1375,26 @@ class SongTile extends StatelessWidget {
                 tooltip: 'Song actions',
                 // onTap, not onSelected: a void item's null value counts as a cancel.
                 itemBuilder: (context) => [
-                  PopupMenuItem<void>(
-                    onTap: onQueue,
-                    child: const ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.queue_music_rounded),
-                      title: Text('Add to queue'),
+                  for (final (action, icon, label) in [
+                    (onPlayNext, Icons.playlist_play_rounded, 'Play next'),
+                    (onQueue, Icons.queue_music_rounded, 'Add to queue'),
+                    (
+                      onOtherQueue,
+                      Icons.add_to_queue_rounded,
+                      'Add to another queue',
                     ),
-                  ),
+                    (onPlaylist, Icons.playlist_add_rounded, 'Add to playlist'),
+                    (onTrash, Icons.delete_outline_rounded, 'Move to trash'),
+                  ])
+                    if (action != null)
+                      PopupMenuItem<void>(
+                        onTap: action,
+                        child: ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(icon),
+                          title: Text(label),
+                        ),
+                      ),
                   if (onActions != null)
                     PopupMenuItem<void>(
                       onTap: onActions,
@@ -4226,6 +4253,10 @@ class _SongCollectionPageState extends State<SongCollectionPage>
         player: player,
         playlist: widget.playlist,
       ),
+      onPlayNext: () => _playNextOne(song),
+      onOtherQueue: () => _showAddToQueues(context, [song], player, _notify),
+      onPlaylist: () => showAddToPlaylist(context, [song]),
+      onTrash: () => _trash([song], player.library, _notify),
     );
   }
 }
@@ -4912,11 +4943,18 @@ Future<void> showSongActions(
   HapticFeedback.mediumImpact();
   // Otherwise focus (and the keyboard) returns to the search box when sheets close.
   FocusManager.instance.primaryFocus?.unfocus();
-  void notify(String message) {
+  void notify(String message, {SnackBarAction? action}) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: action,
+          // Long enough to reach Undo.
+          duration: Duration(seconds: action == null ? 4 : 8),
+        ),
+      );
   }
 
   return showModalBottomSheet<void>(
@@ -4994,6 +5032,14 @@ Future<void> showSongActions(
                       ? 'Playing ${song.title}'
                       : 'Added ${song.title} to queue',
                 ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.add_to_queue_rounded),
+                title: const Text('Add to another queue'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _showAddToQueues(context, [song], player, notify);
+                },
               ),
               ListTile(
                 leading: const Icon(Icons.playlist_add_rounded),
@@ -5080,11 +5126,141 @@ Future<void> showSongActions(
                 onTap: () =>
                     open(song.artist, (other) => other.artist == song.artist),
               ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded),
+                title: const Text('Move to trash'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _trash([song], player.library, notify);
+                },
+              ),
             ],
           ),
         ),
       );
     },
+  );
+}
+
+typedef _Notify = void Function(String message, {SnackBarAction? action});
+
+/// Moves [songs] to the phone's trash, with Undo; false when they were not.
+Future<bool> _trash(
+  List<Song> songs,
+  List<Song> library,
+  _Notify notify,
+) async {
+  // Deleting one CUE track would delete its whole album's file.
+  final ids = {for (final song in songs) song.id};
+  final files = {
+    for (final song in songs)
+      if (song.cueTrack > 0) song.uri,
+  };
+  if (library.any(
+    (song) => files.contains(song.uri) && !ids.contains(song.id),
+  )) {
+    notify(
+      'These tracks share one file with the rest of their album. Select the '
+      'whole album to delete it.',
+    );
+    return false;
+  }
+  final musicLibrary = MusicLibrary();
+  try {
+    if (!await musicLibrary.trashSongs(songs)) return false;
+  } on PlatformException catch (error) {
+    notify(error.message ?? 'Could not delete the songs.');
+    return false;
+  } catch (_) {
+    notify('Could not delete the songs.');
+    return false;
+  }
+  notify(
+    'Moved ${_trackCount(songs.length)} to the trash',
+    action: SnackBarAction(
+      label: 'Undo',
+      onPressed: () => musicLibrary
+          .trashSongs(songs, restore: true)
+          .catchError((Object _) => false),
+    ),
+  );
+  return true;
+}
+
+/// Lets the user add [songs] to any of their queues, or to a new one.
+Future<void> _showAddToQueues(
+  BuildContext context,
+  List<Song> songs,
+  PlayerController player,
+  _Notify notify,
+) {
+  if (songs.isEmpty) return Future.value();
+  final set = QueueSet.instance;
+  final what = songs.length == 1
+      ? songs.first.title
+      : _trackCount(songs.length);
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheetContext) => SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(
+                'Add $what to',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            for (final (i, queue) in set.queues.indexed)
+              ListTile(
+                leading: Icon(
+                  i == set.active
+                      ? Icons.play_circle_outline_rounded
+                      : Icons.queue_music_rounded,
+                ),
+                title: Text(queue.name),
+                subtitle: Text(
+                  i == set.active
+                      ? 'Playing now'
+                      : _trackCount(queue.ids.length),
+                ),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  try {
+                    if (i == set.active) {
+                      for (final song in songs) {
+                        await player.addToQueue(song);
+                      }
+                    } else {
+                      await set.addTo(i, songs);
+                    }
+                    notify('Added $what to ${queue.name}');
+                  } catch (_) {
+                    notify('Could not update the queue.');
+                  }
+                },
+              ),
+            ListTile(
+              leading: const Icon(Icons.add_rounded),
+              title: const Text('New queue'),
+              subtitle: const Text('Waits until you switch to it'),
+              onTap: () async {
+                Navigator.pop(sheetContext);
+                notify(
+                  await set.addNew(songs)
+                      ? 'Added $what to ${set.queues.last.name}'
+                      : 'You have $maxQueues queues. Delete one first.',
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
   );
 }
 
@@ -7314,38 +7490,19 @@ mixin _SongSelection<T extends StatefulWidget> on State<T> {
   }
 
   Future<void> _trashSelection() async {
-    final songs = _selection;
-    final library = MusicLibrary();
-    // Deleting one CUE track would delete its whole album's file.
-    final files = {
-      for (final song in songs)
-        if (song.cueTrack > 0) song.uri,
-    };
-    if (selectionPlayer.library.any(
-      (song) => files.contains(song.uri) && !selectedIds.contains(song.id),
-    )) {
-      return _notify(
-        'These tracks share one file with the rest of their album. Select the '
-        'whole album to delete it.',
-      );
+    if (await _trash(_selection, selectionPlayer.library, _notify) && mounted) {
+      setState(selectedIds.clear);
     }
+  }
+
+  Future<void> _playNextOne(Song song) async {
+    final idle = selectionPlayer.currentSong == null;
     try {
-      if (!await library.trashSongs(songs)) return;
-    } on PlatformException catch (error) {
-      return _notify(error.message ?? 'Could not delete the songs.');
+      await selectionPlayer.playNext(song);
+      _notify(idle ? 'Playing ${song.title}' : 'Playing ${song.title} next');
     } catch (_) {
-      return _notify('Could not delete the songs.');
+      _notify('Could not update the queue.');
     }
-    if (mounted) setState(selectedIds.clear);
-    _notify(
-      'Moved ${_trackCount(songs.length)} to the trash',
-      action: SnackBarAction(
-        label: 'Undo',
-        onPressed: () => library
-            .trashSongs(songs, restore: true)
-            .catchError((Object _) => false),
-      ),
-    );
   }
 
   Widget selectionBar() {
@@ -7373,6 +7530,16 @@ mixin _SongSelection<T extends StatefulWidget> on State<T> {
               tooltip: 'Add to queue',
               onPressed: _queueSelection,
               icon: const Icon(Icons.queue_music_rounded),
+            ),
+            IconButton(
+              tooltip: 'Add to another queue',
+              onPressed: () => _showAddToQueues(
+                context,
+                _takeSelection(),
+                selectionPlayer,
+                _notify,
+              ),
+              icon: const Icon(Icons.add_to_queue_rounded),
             ),
             IconButton(
               tooltip: 'Add to playlist',

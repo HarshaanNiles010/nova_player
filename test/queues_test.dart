@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nova_player/queues.dart';
 import 'package:nova_player/song.dart';
 
@@ -33,4 +34,23 @@ void main() {
     expect(QueueSet.resolve(queue, [song('1')])!.index, 0);
     expect(QueueSet.resolve(queue, [song('9')]), isNull);
   });
+
+  test(
+    'songs go to a queue that is not playing, or a new waiting one',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final set = QueueSet.instance
+        ..queues = [
+          NamedQueue('Q1', ['1']),
+          NamedQueue('Q2', ['2']),
+        ]
+        ..active = 0;
+      await set.addTo(1, [song('3'), song('4')]);
+      expect(set.queues[1].ids, ['2', '3', '4']);
+      expect(await set.addNew([song('5')]), isTrue);
+      expect(set.queues.last.name, 'Queue 3');
+      expect(set.queues.last.ids, ['5']);
+      expect(set.active, 0);
+    },
+  );
 }

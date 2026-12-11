@@ -137,6 +137,24 @@ class QueueSet extends ChangeNotifier {
     return true;
   }
 
+  /// Adds [songs] to the end of queue [index], one that is not playing.
+  Future<void> addTo(int index, List<Song> songs) async {
+    assert(index != active, 'the playing queue is the player\'s');
+    queues[index].ids.addAll([for (final song in songs) song.id]);
+    notifyListeners();
+    await _save();
+  }
+
+  /// A new queue holding [songs], left waiting until switched to. False when
+  /// there are already [maxQueues].
+  Future<bool> addNew(List<Song> songs) async {
+    if (queues.length >= maxQueues) return false;
+    queues.add(NamedQueue(_freeName(), [for (final song in songs) song.id]));
+    notifyListeners();
+    await _save();
+    return true;
+  }
+
   String _freeName() {
     final names = {for (final q in queues) q.name};
     var n = queues.length + 1;
