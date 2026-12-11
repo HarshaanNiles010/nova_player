@@ -548,7 +548,7 @@ class _MusicHomePageState extends State<MusicHomePage>
 
   /// Brings the playing song on screen, unless it already is; false when it
   /// is not in the list shown (a search or filter left it out).
-  bool _revealCurrentSong() {
+  bool _revealCurrentSong({bool animate = false}) {
     final list = _listKey.currentContext?.findRenderObject();
     final id = _player.currentSong?.id;
     final index = _rows.indexWhere(
@@ -571,9 +571,19 @@ class _MusicHomePageState extends State<MusicHomePage>
         top + rowHeight <= position.pixels + viewport - coveredBelow) {
       return true;
     }
-    _scrollController.jumpTo(
-      (top - (viewport - rowHeight) / 2).clamp(0.0, position.maxScrollExtent),
+    final target = (top - (viewport - rowHeight) / 2).clamp(
+      0.0,
+      position.maxScrollExtent,
     );
+    if (animate) {
+      _scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _scrollController.jumpTo(target);
+    }
     return true;
   }
 
@@ -899,7 +909,7 @@ class _MusicHomePageState extends State<MusicHomePage>
                                   heroTag: 'go-to-playing',
                                   tooltip: 'Go to the playing song',
                                   onPressed: () {
-                                    if (!_revealCurrentSong()) {
+                                    if (!_revealCurrentSong(animate: true)) {
                                       _showMessage(
                                         'The playing song is not in this list.',
                                       );

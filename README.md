@@ -13,7 +13,7 @@ This is a vibe coded app made for myself. If you want to use the code to make yo
 - Browse by folder.
 - Swipe a song left or right to add it to the queue.
 - The song that is playing stands out in every list: a tinted row, a bold title and a playing mark on its cover (or before its title in the text-only list).
-- The round target button above the mini player jumps the song list to the playing song (it says so if a search or filter hides it).
+- The round target button above the mini player smoothly scrolls the song list to the playing song (it says so if a search or filter hides it).
 - Album art, with album and artist pages. Tap the artist or album name on Now Playing to open them. Songs are listed album by album in track order; the sort button switches to title order.
 - The Albums, Artists and Folders pages have a filter box and the same fast-scroll bar as the track list. Albums can be filtered by album or album artist. They and My Playlists follow Settings → Look & feel → Main page (list, compact or text only), with the same rows as the main page; Grid shows albums, artists and folders as cards.
 - Albums play in disc and track order, so post-rock and live albums run on without gaps; songs without a track number follow by title.
