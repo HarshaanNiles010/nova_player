@@ -12,6 +12,9 @@ import 'song.dart';
 /// Downloads covers for albums that have none and lyrics for songs that have
 /// none, across the whole library. Started by hand from Settings. Never
 /// replaces anything: songs with a cover or lyrics are skipped.
+/// One album's cover, or one song's lyrics.
+typedef _Task = ({List<Song> songs, bool cover});
+
 class BulkDownload extends ChangeNotifier {
   BulkDownload._();
 
@@ -36,8 +39,12 @@ class BulkDownload extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> start(List<Song> library) async {
-    if (running || QualityScan.instance.running || !(covers || lyrics)) return;
+  /// Work not done in the last run: the sites could not be reached, or it
+  /// was stopped first. [retry] does only these.
+  List<_Task> _left = const [];
+  int get left => _left.length;
+
+  Future<void> start(List<Song> library) {
     final albums = <String, List<Song>>{};
     if (covers) {
       for (final song in library) {
@@ -45,69 +52,57 @@ class BulkDownload extends ChangeNotifier {
         (albums['${song.album}\u0000${song.albumArtist}'] ??= []).add(song);
       }
     }
-    final songs = lyrics ? library : const <Song>[];
+    return _run([
+      for (final album in albums.values) (songs: album, cover: true),
+      if (lyrics)
+        for (final song in library) (songs: [song], cover: false),
+    ]);
+  }
+
+  Future<void> retry() => _run(_left);
+
+  Future<void> _run(List<_Task> tasks) async {
+    if (running || QualityScan.instance.running || tasks.isEmpty) return;
     running = true;
     _stop = false;
     done = coversSaved = lyricsSaved = notFound = 0;
-    total = albums.length + songs.length;
+    total = tasks.length;
     stoppedBecause = null;
+    final failed = <_Task>[];
     notifyListeners();
     _service.setMethodCallHandler((call) async {
       if (call.method == 'stop') stop();
     });
     var offline = 0; // sites unreachable this many times in a row
+    var next = 0;
     try {
-      for (final album in albums.values) {
-        if (_stop) break;
-        current = 'Cover of ${album.first.album}';
-        await _step(() async {
-          final first = album.first;
-          if (MusicLibrary.hasCover(first) ||
-              await MusicLibrary().loadThumbnail(first, 64) != null) {
-            return; // has art, saved or in the file
+      for (; next < tasks.length && !_stop && offline < 10; next++) {
+        final task = tasks[next];
+        final first = task.songs.first;
+        current = task.cover
+            ? 'Cover of ${first.album}'
+            : 'Lyrics of ${first.title}';
+        notifyListeners();
+        unawaited(_notify());
+        try {
+          if (task.cover) {
+            await _cover(task.songs);
+          } else {
+            await _lyrics(first);
           }
-          try {
-            final cover = await downloadMatchingCover(first);
-            offline = 0;
-            if (cover == null) {
-              notFound++;
-            } else {
-              for (final track in album) {
-                await MusicLibrary().saveCover(track, cover);
-              }
-              coversSaved++;
-            }
-          } catch (_) {
-            offline++;
-          }
-          // MusicBrainz allows one request per second.
-          await Future<void>.delayed(const Duration(seconds: 1));
-        });
-        if (offline >= 10) break;
-      }
-      for (final song in songs) {
-        if (_stop || offline >= 10) break;
-        current = 'Lyrics of ${song.title}';
-        await _step(() async {
-          if (await MusicLibrary().loadLyrics(song) != null) return;
-          try {
-            final found = await fetchLyrics(song);
-            offline = 0;
-            if (found == null) {
-              notFound++;
-            } else {
-              await MusicLibrary().saveDownloadedLyrics(song, found);
-              lyricsSaved++;
-            }
-          } catch (_) {
-            offline++;
-          }
-        });
+          offline = 0;
+        } catch (_) {
+          offline++;
+          failed.add(task);
+        }
+        done++;
+        notifyListeners();
       }
       if (offline >= 10) {
         stoppedBecause = 'Stopped: the download sites could not be reached.';
       }
     } finally {
+      _left = [...failed, ...tasks.skip(next)];
       running = false;
       current = '';
       await _hide();
@@ -115,12 +110,39 @@ class BulkDownload extends ChangeNotifier {
     }
   }
 
-  Future<void> _step(Future<void> Function() work) async {
-    notifyListeners();
-    unawaited(_notify());
-    await work();
-    done++;
-    notifyListeners();
+  /// Throws when no cover site could be reached.
+  Future<void> _cover(List<Song> album) async {
+    final first = album.first;
+    if (MusicLibrary.hasCover(first) ||
+        await MusicLibrary().loadThumbnail(first, 64) != null) {
+      return; // has art, saved or in the file
+    }
+    try {
+      final cover = await downloadMatchingCover(first);
+      if (cover == null) {
+        notFound++;
+        return;
+      }
+      for (final track in album) {
+        await MusicLibrary().saveCover(track, cover);
+      }
+      coversSaved++;
+    } finally {
+      // MusicBrainz allows one request per second.
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+  }
+
+  /// Throws when no lyrics site could be reached.
+  Future<void> _lyrics(Song song) async {
+    if (await MusicLibrary().loadLyrics(song) != null) return;
+    final found = await fetchLyrics(song);
+    if (found == null) {
+      notFound++;
+    } else {
+      await MusicLibrary().saveDownloadedLyrics(song, found);
+      lyricsSaved++;
+    }
   }
 
   void stop() => _stop = true;
@@ -242,12 +264,26 @@ class BulkDownloadPage extends StatelessWidget {
                         style: muted,
                       )
                     else
-                      FilledButton.icon(
-                        onPressed: bulk.covers || bulk.lyrics
-                            ? () => bulk.start(library)
-                            : null,
-                        icon: const Icon(Icons.download_rounded),
-                        label: const Text('Start'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (bulk.left > 0)
+                            FilledButton.icon(
+                              onPressed: bulk.retry,
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: Text('Retry ${bulk.left} left'),
+                            ),
+                          (bulk.left == 0
+                              ? FilledButton.icon
+                              : OutlinedButton.icon)(
+                            onPressed: bulk.covers || bulk.lyrics
+                                ? () => bulk.start(library)
+                                : null,
+                            icon: const Icon(Icons.download_rounded),
+                            label: Text(bulk.done > 0 ? 'Start over' : 'Start'),
+                          ),
+                        ],
                       ),
                   ],
                 ),
