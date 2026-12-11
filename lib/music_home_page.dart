@@ -1447,6 +1447,7 @@ class _CollectionTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.onLongPress,
     this.trailing,
   });
 
@@ -1455,6 +1456,7 @@ class _CollectionTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final Widget? trailing;
 
   @override
@@ -1473,6 +1475,7 @@ class _CollectionTile extends StatelessWidget {
       ),
       child: ListTile(
         onTap: onTap,
+        onLongPress: onLongPress,
         minTileHeight: small ? 56 : 72,
         dense: small,
         // Keeps long names clear of the scroll bar.
@@ -3967,6 +3970,19 @@ class _GroupedLibraryPageState extends State<_GroupedLibraryPage> {
         ),
       ),
     );
+    // Long-press: the whole group into the current queue, another or a new one.
+    void addToQueues(BuildContext context, int index) {
+      HapticFeedback.selectionClick();
+      _showAddToQueues(
+        context,
+        entries[index].value,
+        player,
+        (message, {action}) => ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(message), action: action)),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -4017,6 +4033,8 @@ class _GroupedLibraryPageState extends State<_GroupedLibraryPage> {
                                         title: label(index),
                                         subtitle: detail(entries[index].value),
                                         onTap: () => open(context, index),
+                                        onLongPress: () =>
+                                            addToQueues(context, index),
                                       ),
                                 )
                               : GridView.builder(
@@ -4039,6 +4057,8 @@ class _GroupedLibraryPageState extends State<_GroupedLibraryPage> {
                                     final tracks = entries[index].value;
                                     return InkWell(
                                       onTap: () => open(context, index),
+                                      onLongPress: () =>
+                                          addToQueues(context, index),
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
@@ -7646,6 +7666,22 @@ mixin _SongSelection<T extends StatefulWidget> on State<T> {
     }
   }
 
+  Future<void> _newQueueSelection() async {
+    final songs = _takeSelection();
+    final set = QueueSet.instance;
+    if (!await set.addNew(songs)) {
+      return _notify('You have $maxQueues queues. Delete one first.');
+    }
+    final index = set.queues.length - 1;
+    _notify(
+      'Made ${set.queues[index].name} with ${_trackCount(songs.length)}',
+      action: SnackBarAction(
+        label: 'Play',
+        onPressed: () => set.switchTo(index, selectionPlayer),
+      ),
+    );
+  }
+
   Future<void> _removeSelection(String playlist) async {
     final songs = _takeSelection();
     await PlaylistStore.instance.removeAll(playlist, songs);
@@ -7705,17 +7741,14 @@ mixin _SongSelection<T extends StatefulWidget> on State<T> {
               icon: const Icon(Icons.add_to_queue_rounded),
             ),
             IconButton(
+              tooltip: 'New queue',
+              onPressed: _newQueueSelection,
+              icon: const Icon(Icons.library_add_rounded),
+            ),
+            IconButton(
               tooltip: 'Add to playlist',
               onPressed: () => showAddToPlaylist(context, _takeSelection()),
               icon: const Icon(Icons.playlist_add_rounded),
-            ),
-            IconButton(
-              tooltip: 'Edit tags',
-              onPressed: () => _editTags(
-                context,
-                _takeSelection(),
-              ).then((message) => message == null ? null : _notify(message)),
-              icon: const Icon(Icons.edit_outlined),
             ),
             if (playlist != null)
               IconButton(
@@ -7723,10 +7756,28 @@ mixin _SongSelection<T extends StatefulWidget> on State<T> {
                 onPressed: () => _removeSelection(playlist),
                 icon: const Icon(Icons.playlist_remove_rounded),
               ),
-            IconButton(
-              tooltip: 'Move to trash',
-              onPressed: _trashSelection,
-              icon: const Icon(Icons.delete_outline_rounded),
+            // Rarer actions go in a menu so the bar fits a phone's width.
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'More',
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: () => _editTags(context, _takeSelection()).then(
+                    (message) => message == null ? null : _notify(message),
+                  ),
+                  child: const ListTile(
+                    leading: Icon(Icons.edit_outlined),
+                    title: Text('Edit tags'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: _trashSelection,
+                  child: const ListTile(
+                    leading: Icon(Icons.delete_outline_rounded),
+                    title: Text('Move to trash'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
