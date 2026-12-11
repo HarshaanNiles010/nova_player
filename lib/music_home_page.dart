@@ -6145,6 +6145,16 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  /// Bumped on every setState, so the Advanced page, a route of its own,
+  /// shows changes made there.
+  final _changed = ValueNotifier(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _changed.value++;
+  }
+
   late QueueMode _mode;
   late LevellingMode _levelling;
   late SmartShuffle _smartShuffle;
@@ -6354,6 +6364,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void dispose() {
     widget.themeController.removeListener(_themeChanged);
+    _changed.dispose();
     super.dispose();
   }
 
@@ -6397,15 +6408,6 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text('${themes.preset.name} / ${themes.mode.name}'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => _open('Appearance', _appearance),
-          ),
-          ListTile(
-            leading: const Icon(Icons.colorize_rounded),
-            title: const Text('Create theme'),
-            subtitle: const Text(
-              'Pick colors and fonts, down to the search bar and mini player',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => _editTheme(themes.preset),
           ),
           ListTile(
             leading: const Icon(Icons.text_fields_rounded),
@@ -6468,13 +6470,6 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap: _scanning ? null : _rescan,
           ),
           ListTile(
-            leading: const Icon(Icons.volume_up_rounded),
-            title: const Text('Volume levelling'),
-            subtitle: Text(_levelling.title),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => _open('Volume levelling', _volumeLevelling),
-          ),
-          ListTile(
             leading: const Icon(Icons.shuffle_rounded),
             title: const Text('Shuffle'),
             subtitle: Text(_smartShuffle.enabled ? 'Smart' : 'Random'),
@@ -6503,6 +6498,134 @@ class _SettingsPageState extends State<SettingsPage> {
               },
             ),
           ListTile(
+            leading: const Icon(Icons.save_alt_rounded),
+            title: const Text('Back up'),
+            subtitle: const Text(
+              'Save playlists, settings and stats to a file',
+            ),
+            onTap: _backUp,
+          ),
+          ListTile(
+            leading: const Icon(Icons.settings_backup_restore_rounded),
+            title: const Text('Restore backup'),
+            subtitle: const Text('Replace everything with a saved backup'),
+            onTap: _restore,
+          ),
+          ListenableBuilder(
+            listenable: BulkDownload.instance,
+            builder: (context, _) {
+              final bulk = BulkDownload.instance;
+              return ListTile(
+                leading: const Icon(Icons.download_for_offline_outlined),
+                title: const Text('Download covers and lyrics'),
+                subtitle: Text(
+                  bulk.running
+                      ? 'Downloading: ${bulk.done} of ${bulk.total}'
+                      : 'Fill in missing covers and lyrics for the library',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () {
+                  bulk.restore(widget.player.library);
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          BulkDownloadPage(library: widget.player.library),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.all_inclusive_rounded),
+            title: const Text('Endless play'),
+            subtitle: const Text(
+              'When a list ends, keep playing similar songs from your library',
+            ),
+            value: _endless,
+            onChanged: (on) async {
+              setState(() => _endless = on);
+              await widget.onEndlessChanged(on);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.queue_music_rounded),
+            title: const Text('Queue'),
+            subtitle: Text(_mode.title),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => _open('Queue', _queue),
+          ),
+          ListTile(
+            leading: const Icon(Icons.tune_rounded),
+            title: const Text('Advanced'),
+            subtitle: const Text(
+              'Themes, volume levelling, bit-perfect, lyrics folder, '
+              'automatic backups, library checks',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => _open('Advanced', _advanced),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Settings most people never need, on their own page.
+  Widget _advanced(BuildContext context) {
+    final themes = widget.themeController;
+    // Its own route: redraws on [_changed], not with the Settings page.
+    return ValueListenableBuilder(
+      valueListenable: _changed,
+      builder: (context, _, _) => ListView(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.colorize_rounded),
+            title: const Text('Create theme'),
+            subtitle: const Text(
+              'Pick colors and fonts, down to the search bar and mini player',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => _editTheme(themes.preset),
+          ),
+          ListTile(
+            leading: const Icon(Icons.volume_up_rounded),
+            title: const Text('Volume levelling'),
+            subtitle: Text(_levelling.title),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => _open('Volume levelling', _volumeLevelling),
+          ),
+          FutureBuilder(
+            future: _bitPerfectSupported,
+            builder: (context, supported) => supported.data != true
+                ? const SizedBox.shrink()
+                : ValueListenableBuilder(
+                    valueListenable: widget.player.bitPerfectStatus,
+                    builder: (context, status, _) => SwitchListTile(
+                      secondary: const Icon(Icons.usb_rounded),
+                      title: const Text('Bit-perfect USB output'),
+                      subtitle: Text(_bitPerfectDetail(status)),
+                      value: _bitPerfect,
+                      onChanged: _toggleBitPerfect,
+                    ),
+                  ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.lyrics_outlined),
+            title: const Text('Lyrics folder'),
+            subtitle: Text(
+              _lyricsFolder ??
+                  'Not set. Pick a folder with .lrc files to use them.',
+            ),
+            trailing: _lyricsFolder == null
+                ? const Icon(Icons.chevron_right_rounded)
+                : IconButton(
+                    tooltip: 'Stop using this folder',
+                    onPressed: _clearLyricsFolder,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+            onTap: _pickLyricsFolder,
+          ),
+          ListTile(
             leading: const Icon(Icons.translate_rounded),
             title: const Text('Translation languages'),
             subtitle: const Text('Delete downloaded language packs'),
@@ -6512,14 +6635,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 builder: (_) => const TranslationModelsPage(),
               ),
             ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.save_alt_rounded),
-            title: const Text('Back up'),
-            subtitle: const Text(
-              'Save playlists, settings and stats to a file',
-            ),
-            onTap: _backUp,
           ),
           ListTile(
             leading: const Icon(Icons.update_rounded),
@@ -6538,12 +6653,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     icon: const Icon(Icons.close_rounded),
                   ),
             onTap: _pickBackupFolder,
-          ),
-          ListTile(
-            leading: const Icon(Icons.settings_backup_restore_rounded),
-            title: const Text('Restore backup'),
-            subtitle: const Text('Replace everything with a saved backup'),
-            onTap: _restore,
           ),
           if (Theme.of(context).platform == TargetPlatform.android)
             ListenableBuilder(
@@ -6578,87 +6687,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 );
               },
             ),
-          ListenableBuilder(
-            listenable: BulkDownload.instance,
-            builder: (context, _) {
-              final bulk = BulkDownload.instance;
-              return ListTile(
-                leading: const Icon(Icons.download_for_offline_outlined),
-                title: const Text('Download covers and lyrics'),
-                subtitle: Text(
-                  bulk.running
-                      ? 'Downloading: ${bulk.done} of ${bulk.total}'
-                      : 'Fill in missing covers and lyrics for the library',
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () {
-                  bulk.restore(widget.player.library);
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          BulkDownloadPage(library: widget.player.library),
-                    ),
-                  );
-                },
-              );
-            },
-          ),
           ListTile(
             leading: const Icon(Icons.content_copy_rounded),
             title: const Text('Duplicates'),
             subtitle: const Text('Find the same song in several files'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: widget.onFindDuplicates,
-          ),
-          ListTile(
-            leading: const Icon(Icons.lyrics_outlined),
-            title: const Text('Lyrics folder'),
-            subtitle: Text(
-              _lyricsFolder ??
-                  'Not set. Pick a folder with .lrc files to use them.',
-            ),
-            trailing: _lyricsFolder == null
-                ? const Icon(Icons.chevron_right_rounded)
-                : IconButton(
-                    tooltip: 'Stop using this folder',
-                    onPressed: _clearLyricsFolder,
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-            onTap: _pickLyricsFolder,
-          ),
-          FutureBuilder(
-            future: _bitPerfectSupported,
-            builder: (context, supported) => supported.data != true
-                ? const SizedBox.shrink()
-                : ValueListenableBuilder(
-                    valueListenable: widget.player.bitPerfectStatus,
-                    builder: (context, status, _) => SwitchListTile(
-                      secondary: const Icon(Icons.usb_rounded),
-                      title: const Text('Bit-perfect USB output'),
-                      subtitle: Text(_bitPerfectDetail(status)),
-                      value: _bitPerfect,
-                      onChanged: _toggleBitPerfect,
-                    ),
-                  ),
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.all_inclusive_rounded),
-            title: const Text('Endless play'),
-            subtitle: const Text(
-              'When a list ends, keep playing similar songs from your library',
-            ),
-            value: _endless,
-            onChanged: (on) async {
-              setState(() => _endless = on);
-              await widget.onEndlessChanged(on);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.queue_music_rounded),
-            title: const Text('Queue'),
-            subtitle: Text(_mode.title),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => _open('Queue', _queue),
           ),
         ],
       ),
