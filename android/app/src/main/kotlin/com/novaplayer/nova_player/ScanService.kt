@@ -12,7 +12,8 @@ import android.os.Build
 import android.os.IBinder
 
 /**
- * Keeps Nova running while the library quality scan works, with a
+ * Keeps Nova running while a library task (quality scan, cover and lyrics
+ * download) works, with a
  * notification showing its progress and a Stop button. Without it, Android
  * may pause or close Nova in the background when no music plays.
  */
@@ -26,6 +27,7 @@ class ScanService : Service() {
         }
         val notification = build(
             this,
+            intent?.getStringExtra(EXTRA_TITLE) ?: "Working",
             intent?.getStringExtra(EXTRA_TEXT) ?: "Starting...",
             intent?.getIntExtra(EXTRA_DONE, 0) ?: 0,
             intent?.getIntExtra(EXTRA_TOTAL, 0) ?: 0,
@@ -42,6 +44,7 @@ class ScanService : Service() {
         private const val CHANNEL = "nova_quality_scan"
         private const val ID = 4207
         private const val ACTION_STOP = "com.novaplayer.nova_player.STOP_SCAN"
+        private const val EXTRA_TITLE = "title"
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_DONE = "done"
         private const val EXTRA_TOTAL = "total"
@@ -50,8 +53,9 @@ class ScanService : Service() {
         var onStop: (() -> Unit)? = null
 
         /** Starts the service, or updates its notification when running. */
-        fun show(context: Context, text: String, done: Int, total: Int) {
+        fun show(context: Context, title: String, text: String, done: Int, total: Int) {
             val intent = Intent(context, ScanService::class.java)
+                .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_TEXT, text)
                 .putExtra(EXTRA_DONE, done)
                 .putExtra(EXTRA_TOTAL, total)
@@ -66,11 +70,11 @@ class ScanService : Service() {
             context.stopService(Intent(context, ScanService::class.java))
         }
 
-        private fun build(context: Context, text: String, done: Int, total: Int): Notification {
+        private fun build(context: Context, title: String, text: String, done: Int, total: Int): Notification {
             val manager = context.getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 manager.createNotificationChannel(
-                    NotificationChannel(CHANNEL, "Library quality scan", NotificationManager.IMPORTANCE_LOW),
+                    NotificationChannel(CHANNEL, "Library scans", NotificationManager.IMPORTANCE_LOW),
                 )
             }
             val open = PendingIntent.getActivity(
@@ -91,7 +95,7 @@ class ScanService : Service() {
             }
             return builder
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Checking library quality: $done of $total")
+                .setContentTitle("$title: $done of $total")
                 .setContentText(text)
                 .setProgress(total, done, total == 0)
                 .setOngoing(true)

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'bulk_download.dart';
 import 'music_library.dart';
 import 'song.dart';
 import 'spectrum.dart';
@@ -97,7 +98,8 @@ class QualityScan extends ChangeNotifier {
 
   /// Checks the files in [library] not checked yet; [again] checks all.
   Future<void> start(List<Song> library, {bool again = false}) async {
-    if (running) return;
+    // Both use the one background notification and its Stop button.
+    if (running || BulkDownload.instance.running) return;
     await load();
     if (again) results = {};
     final todo = [
@@ -184,6 +186,7 @@ class QualityScan extends ChangeNotifier {
     _shown = now;
     try {
       await _service.invokeMethod<void>('show', {
+        'title': 'Checking library quality',
         'text': current == null ? 'Starting...' : 'Checking ${current!.title}',
         'done': done,
         'total': total,

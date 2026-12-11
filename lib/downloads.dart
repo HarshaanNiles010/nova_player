@@ -321,15 +321,85 @@ String? lyricsOvhLyrics(Object? json) {
   return null;
 }
 
-/// An album on MusicBrainz whose cover may be the one for a song.
-typedef CoverChoice = ({String id, String title});
+/// A cover that may be a song's: where it is from, its album, and its
+/// artist ('' when the source does not say), with a small [preview] for
+/// the picker and the [full] size to save.
+typedef CoverChoice = ({
+  String source,
+  String title,
+  String artist,
+  Uri preview,
+  Uri full,
+});
 
-/// Albums whose cover may be [song]'s, found on MusicBrainz by album and
-/// artist, then by the song's title; best matches first. Throws when
-/// MusicBrainz cannot be reached.
+const _coverSources = [_coverArtArchive, _deezerCovers, _itunesCovers];
+
+/// Covers that may be [song]'s, from the Cover Art Archive (found through
+/// MusicBrainz), then Deezer, then iTunes; none needs a key. Throws only when
+/// no source could be reached.
 Future<List<CoverChoice>> findCovers(Song song) async {
   // Without the artist, a title search matches too many other records.
   if (song.artist == 'Unknown artist') return const [];
+  final choices = <Uri, CoverChoice>{};
+  Object? unreachable;
+  var reached = false;
+  for (final source in _coverSources) {
+    try {
+      for (final choice in await source(song)) {
+        choices.putIfAbsent(choice.full, () => choice);
+      }
+      reached = true;
+    } catch (error) {
+      unreachable = error;
+    }
+  }
+  if (!reached && unreachable != null) throw unreachable;
+  return choices.values.toList();
+}
+
+/// The first cover, in [findCovers]' order, whose album and artist match
+/// [song]'s, for downloading without asking; null when none does.
+/// Asks the next source only when the one before has no match, which keeps
+/// well inside iTunes' limit of about 20 searches a minute.
+Future<Uint8List?> downloadMatchingCover(Song song) async {
+  if (song.artist == 'Unknown artist') return null;
+  for (final source in _coverSources) {
+    final List<CoverChoice> choices;
+    try {
+      choices = await source(song);
+    } catch (_) {
+      continue; // unreachable or busy: try the next source
+    }
+    for (final choice in choices) {
+      if (!coverMatches(song, choice)) continue;
+      try {
+        return await downloadCover(choice);
+      } on HttpException {
+        // Listed without an image (the Cover Art Archive lacks some).
+      }
+    }
+  }
+  return null;
+}
+
+/// Whether [choice] is [song]'s album by its album artist, ignoring case,
+/// punctuation and bracketed parts like "(Remastered)".
+bool coverMatches(Song song, CoverChoice choice) {
+  if (song.album == 'Unknown album') return false;
+  if (_plain(choice.title) != _plain(song.album)) return false;
+  // MusicBrainz: the artist was in the query.
+  if (choice.artist.isEmpty) return true;
+  final want = _plain(song.albumArtist);
+  final got = _plain(choice.artist);
+  return got.isNotEmpty && (got.contains(want) || want.contains(got));
+}
+
+String _plain(String text) => text
+    .toLowerCase()
+    .replaceAll(RegExp(r'[(\[][^)\]]*[)\]]'), '')
+    .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
+
+Future<List<CoverChoice>> _coverArtArchive(Song song) async {
   final artist = 'artist:"${_phrase(song.artist)}"';
   final albumArtist = 'artist:"${_phrase(song.albumArtist)}"';
   final searches = [
@@ -340,7 +410,7 @@ Future<List<CoverChoice>> findCovers(Song song) async {
       ),
     ('recording', 'recording:"${_phrase(song.title)}" AND $artist'),
   ];
-  final choices = <String, CoverChoice>{};
+  final groups = <String, ({String id, String title})>{};
   for (final (i, (entity, query)) in searches.indexed) {
     // MusicBrainz allows one request per second.
     if (i > 0) await Future<void>.delayed(const Duration(seconds: 1));
@@ -351,19 +421,94 @@ Future<List<CoverChoice>> findCovers(Song song) async {
         'limit': '5',
       }),
     );
-    for (final choice in releaseGroups(jsonDecode(utf8.decode(found)))) {
-      choices.putIfAbsent(choice.id, () => choice);
+    for (final group in releaseGroups(jsonDecode(utf8.decode(found)))) {
+      groups.putIfAbsent(group.id, () => group);
     }
   }
-  return choices.values.take(8).toList();
+  return [
+    for (final group in groups.values.take(8))
+      (
+        source: 'MusicBrainz',
+        title: group.title,
+        artist: '',
+        preview: _coverArtUrl(group.id, 250),
+        full: _coverArtUrl(group.id, 1200),
+      ),
+  ];
 }
 
-/// The front cover of [id] on the Cover Art Archive, [size] pixels wide.
-Uri coverUrl(String id, {int size = 500}) =>
+Uri _coverArtUrl(String id, int size) =>
     Uri.https('coverartarchive.org', '/release-group/$id/front-$size');
 
-/// Throws [HttpException] when that album has no front cover.
-Future<Uint8List> downloadCover(String id) => _get(coverUrl(id));
+Future<List<CoverChoice>> _deezerCovers(Song song) async {
+  final hasAlbum = song.album != 'Unknown album';
+  final found = await _get(
+    Uri.https('api.deezer.com', hasAlbum ? '/search/album' : '/search', {
+      'q': hasAlbum
+          ? 'artist:"${song.albumArtist}" album:"${song.album}"'
+          : 'artist:"${song.artist}" track:"${song.title}"',
+      'limit': '5',
+    }),
+  );
+  return deezerCovers(jsonDecode(utf8.decode(found)));
+}
+
+/// Covers in a Deezer album or track search; albums without one are left out.
+List<CoverChoice> deezerCovers(Object? json) => [
+  if (json case {'data': final List<dynamic> items})
+    for (final item in items)
+      if (item case {'artist': {'name': final String artist}})
+        if (item['album'] ?? item
+            case {
+              'title': final String title,
+              'cover_medium': final String preview,
+              'cover_xl': final String full,
+            }
+            // Deezer's link for "no cover" has an empty image id.
+            when !full.contains('/cover//'))
+          (
+            source: 'Deezer',
+            title: title,
+            artist: artist,
+            preview: Uri.parse(preview),
+            full: Uri.parse(full),
+          ),
+];
+
+Future<List<CoverChoice>> _itunesCovers(Song song) async {
+  final hasAlbum = song.album != 'Unknown album';
+  final found = await _get(
+    Uri.https('itunes.apple.com', '/search', {
+      'term': hasAlbum
+          ? '${song.albumArtist} ${song.album}'
+          : '${song.artist} ${song.title}',
+      'entity': hasAlbum ? 'album' : 'song',
+      'limit': '5',
+    }),
+  );
+  return itunesCovers(jsonDecode(utf8.decode(found)));
+}
+
+/// Covers in an iTunes album or song search, the full one 1200 pixels wide.
+List<CoverChoice> itunesCovers(Object? json) => [
+  if (json case {'results': final List<dynamic> items})
+    for (final item in items)
+      if (item case {
+        'collectionName': final String title,
+        'artistName': final String artist,
+        'artworkUrl100': final String art,
+      })
+        (
+          source: 'iTunes',
+          title: title,
+          artist: artist,
+          preview: Uri.parse(art.replaceFirst('100x100bb', '250x250bb')),
+          full: Uri.parse(art.replaceFirst('100x100bb', '1200x1200bb')),
+        ),
+];
+
+/// Throws [HttpException] when that cover is not there.
+Future<Uint8List> downloadCover(CoverChoice choice) => _get(choice.full);
 
 /// [text] inside a quoted MusicBrainz (Lucene) phrase.
 String _phrase(String text) =>
@@ -371,9 +516,9 @@ String _phrase(String text) =>
 
 /// Release groups in a MusicBrainz release-group or recording search that
 /// score 90 or more, in order, each once.
-List<CoverChoice> releaseGroups(Object? json) {
+List<({String id, String title})> releaseGroups(Object? json) {
   if (json is! Map<String, dynamic>) return const [];
-  final found = <String, CoverChoice>{};
+  final found = <String, ({String id, String title})>{};
   void add(Object? group) {
     if (group case {'id': final String id, 'title': final String title}) {
       found.putIfAbsent(id, () => (id: id, title: title));

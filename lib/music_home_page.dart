@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart';
 
 import 'audiobooks.dart';
 import 'backup.dart';
+import 'bulk_download.dart';
 import 'downloads.dart';
 import 'duplicates.dart';
 import 'duplicates_page.dart';
@@ -5185,7 +5186,7 @@ List<Song> _albumOf(Song song, List<Song> library) {
   return album.isEmpty ? [song] : album;
 }
 
-/// Lets the user pick [song]'s cover among the albums MusicBrainz finds and
+/// Lets the user pick [song]'s cover among the albums the cover sites find and
 /// saves it for the whole album.
 Future<void> _chooseCover(
   BuildContext context,
@@ -5198,7 +5199,7 @@ Future<void> _chooseCover(
   try {
     choices = await findCovers(song);
   } catch (_) {
-    return notify('Could not reach MusicBrainz. Check your connection.');
+    return notify('Could not reach the cover sites. Check your connection.');
   }
   if (choices.isEmpty) return notify('No cover found for ${song.album}.');
   if (!context.mounted) return;
@@ -5237,7 +5238,7 @@ Future<void> _chooseCover(
                           AspectRatio(
                             aspectRatio: 1,
                             child: Image.network(
-                              coverUrl(choice.id, size: 250).toString(),
+                              choice.preview.toString(),
                               fit: BoxFit.cover,
                               errorBuilder: (_, _, _) =>
                                   const Center(child: Text('No cover')),
@@ -5245,7 +5246,7 @@ Future<void> _chooseCover(
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            choice.title,
+                            '${choice.title} · ${choice.source}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -5262,7 +5263,7 @@ Future<void> _chooseCover(
   );
   if (choice == null) return;
   try {
-    final cover = await downloadCover(choice.id);
+    final cover = await downloadCover(choice);
     for (final track in _albumOf(song, library)) {
       await MusicLibrary().saveCover(track, cover);
     }
@@ -6275,6 +6276,28 @@ class _SettingsPageState extends State<SettingsPage> {
                 );
               },
             ),
+          ListenableBuilder(
+            listenable: BulkDownload.instance,
+            builder: (context, _) {
+              final bulk = BulkDownload.instance;
+              return ListTile(
+                leading: const Icon(Icons.download_for_offline_outlined),
+                title: const Text('Download covers and lyrics'),
+                subtitle: Text(
+                  bulk.running
+                      ? 'Downloading: ${bulk.done} of ${bulk.total}'
+                      : 'Fill in missing covers and lyrics for the library',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        BulkDownloadPage(library: widget.player.library),
+                  ),
+                ),
+              );
+            },
+          ),
           ListTile(
             leading: const Icon(Icons.content_copy_rounded),
             title: const Text('Duplicates'),

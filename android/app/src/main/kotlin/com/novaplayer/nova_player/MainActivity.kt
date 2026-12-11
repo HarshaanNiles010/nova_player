@@ -83,6 +83,7 @@ class MainActivity : AudioServiceActivity() {
                     runCatching {
                         ScanService.show(
                             this,
+                            call.argument<String>("title") ?: "Checking library quality",
                             call.argument<String>("text").orEmpty(),
                             call.argument<Int>("done") ?: 0,
                             call.argument<Int>("total") ?: 0,

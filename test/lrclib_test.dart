@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nova_player/downloads.dart';
+import 'package:nova_player/song.dart';
 
 void main() {
   test('lyrics.ovh drops its French heading and empty answers', () {
@@ -65,5 +66,73 @@ void main() {
       ['lp', 'single'],
     );
     expect(releaseGroups('not json'), isEmpty);
+  });
+
+  test('Deezer and iTunes covers parse, skipping missing ones', () {
+    final deezer = deezerCovers({
+      'data': [
+        {
+          'title': 'Album',
+          'cover_medium': 'https://e/cover/abc/250x250.jpg',
+          'cover_xl': 'https://e/cover/abc/1000x1000.jpg',
+          'artist': {'name': 'Band'},
+        },
+        {
+          'title': 'No art',
+          'cover_medium': 'https://e/images/cover//250x250.jpg',
+          'cover_xl': 'https://e/images/cover//1000x1000.jpg',
+          'artist': {'name': 'Band'},
+        },
+        {
+          'album': {
+            'title': 'From a track',
+            'cover_medium': 'https://e/cover/def/250x250.jpg',
+            'cover_xl': 'https://e/cover/def/1000x1000.jpg',
+          },
+          'artist': {'name': 'Band'},
+        },
+      ],
+    });
+    expect(deezer.map((c) => c.title), ['Album', 'From a track']);
+    expect(deezerCovers({'error': 'quota'}), isEmpty);
+    final itunes = itunesCovers({
+      'results': [
+        {
+          'collectionName': 'Album',
+          'artistName': 'Band',
+          'artworkUrl100': 'https://a/x/100x100bb.jpg',
+        },
+      ],
+    });
+    expect(itunes.single.full.toString(), 'https://a/x/1200x1200bb.jpg');
+    expect(itunes.single.preview.toString(), 'https://a/x/250x250bb.jpg');
+  });
+
+  test('a cover is used without asking only for the same album and artist', () {
+    final song = Song(
+      id: '1',
+      title: 'Song',
+      artist: 'The Band feat. Someone',
+      album: 'Abbey Road',
+      albumArtist: 'The Band',
+      duration: Duration.zero,
+      uri: Uri(),
+      fileName: 'song.flac',
+      mimeType: 'audio/flac',
+    );
+    CoverChoice choice(String title, String artist) => (
+      source: 'test',
+      title: title,
+      artist: artist,
+      preview: Uri(),
+      full: Uri(),
+    );
+    expect(
+      coverMatches(song, choice('Abbey Road (Remastered)', 'the band')),
+      isTrue,
+    );
+    expect(coverMatches(song, choice('Abbey Road', '')), isTrue);
+    expect(coverMatches(song, choice('Abbey Road', 'Other')), isFalse);
+    expect(coverMatches(song, choice('Let It Be', 'The Band')), isFalse);
   });
 }
