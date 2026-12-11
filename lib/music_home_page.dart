@@ -4597,7 +4597,13 @@ class _HistoryPlaylistPageState extends State<_HistoryPlaylistPage> {
   ];
 
   Future<void> _save() async {
-    final name = await _askPlaylistName(context);
+    final name = await _askPlaylistName(
+      context,
+      initial: suggestPlaylistName(
+        _picked,
+        taken: PlaylistStore.instance.names,
+      ),
+    );
     if (name == null || name.isEmpty || !mounted) return;
     final songs = _picked;
     // Adds to a playlist of that name rather than overwriting it.
@@ -5569,7 +5575,10 @@ Future<void> showAddToPlaylist(BuildContext context, List<Song> songs) {
                 leading: const Icon(Icons.add_rounded),
                 title: const Text('New playlist'),
                 onTap: () async {
-                  final name = await _askPlaylistName(sheetContext);
+                  final name = await _askPlaylistName(
+                    sheetContext,
+                    initial: suggestPlaylistName(songs, taken: store.names),
+                  );
                   if (name != null && name.isNotEmpty) {
                     await store.addAll(name, songs);
                   }
@@ -5597,7 +5606,9 @@ Future<String?> _askPlaylistName(
   String initial = '',
   String action = 'Create',
 }) {
-  final controller = TextEditingController(text: initial);
+  // Selected, so typing replaces a suggested name in one go.
+  final controller = TextEditingController(text: initial)
+    ..selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
   return showDialog<String>(
     context: context,
     builder: (dialogContext) => AlertDialog(
@@ -5984,7 +5995,16 @@ class _RecentlyPlayed extends StatefulWidget {
   State<_RecentlyPlayed> createState() => _RecentlyPlayedState();
 }
 
-class _RecentlyPlayedState extends State<_RecentlyPlayed> {
+class _RecentlyPlayedState extends State<_RecentlyPlayed>
+    with _SongSelection<_RecentlyPlayed> {
+  List<Song> _songs = const [];
+
+  @override
+  List<Song> get selectableSongs => _songs;
+
+  @override
+  PlayerController get selectionPlayer => widget.controller;
+
   // The song playing now is only logged when it ends; count it already,
   // like Smart Playlists and Your Stats do.
   late final _history = ListeningHistory.instance.load().then(
@@ -6008,7 +6028,10 @@ class _RecentlyPlayedState extends State<_RecentlyPlayed> {
         if (history == null) {
           return const Center(child: CircularProgressIndicator());
         }
-        final songs = recentlyPlayed(history, widget.controller.library);
+        final songs = _songs = recentlyPlayed(
+          history,
+          widget.controller.library,
+        );
         if (songs.isEmpty) {
           return const Center(
             child: Padding(
@@ -6020,11 +6043,16 @@ class _RecentlyPlayedState extends State<_RecentlyPlayed> {
             ),
           );
         }
-        return ListView.builder(
+        final list = ListView.builder(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           itemCount: songs.length + 1,
           itemBuilder: (context, index) {
             if (index == 0) {
+              if (selecting) {
+                return const ListTile(
+                  title: Text('Tap songs to add or remove them'),
+                );
+              }
               return ListTile(
                 leading: const Icon(Icons.playlist_add_rounded),
                 title: const Text('Make a playlist from these'),
@@ -6048,9 +6076,26 @@ class _RecentlyPlayedState extends State<_RecentlyPlayed> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              onTap: () => _play(song),
+              trailing: selecting
+                  ? Icon(
+                      selectedIds.contains(song.id)
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      color: Theme.of(context).colorScheme.primary,
+                    )
+                  : null,
+              onTap: () => selecting ? toggleSelected(song) : _play(song),
+              onLongPress: () => toggleSelected(song),
             );
           },
+        );
+        return selectionScope(
+          Column(
+            children: [
+              Expanded(child: list),
+              if (selecting) selectionBar(),
+            ],
+          ),
         );
       },
     );

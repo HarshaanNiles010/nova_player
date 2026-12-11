@@ -231,3 +231,79 @@ double _sampleGamma(double shape, math.Random random) {
 double _normal(math.Random random) =>
     math.sqrt(-2 * math.log(1 - random.nextDouble())) *
     math.cos(2 * math.pi * random.nextDouble());
+
+/// A playlist name made from what [songs] have in common: their main
+/// genres, decade or artist, else the time of day; never one of [taken].
+String suggestPlaylistName(
+  List<Song> songs, {
+  Iterable<String> taken = const [],
+  DateTime? now,
+}) {
+  String? top(Iterable<String> values, double share, [String? skip]) {
+    final counts = <String, int>{};
+    for (final value in values) {
+      if (value != skip) counts[value] = (counts[value] ?? 0) + 1;
+    }
+    final best = counts.entries.fold<MapEntry<String, int>?>(
+      null,
+      (a, b) => a == null || b.value > a.value ? b : a,
+    );
+    return best != null && best.value >= songs.length * share ? best.key : null;
+  }
+
+  final known = [
+    for (final song in songs)
+      if (song.genre != 'Unknown genre' && song.genre.trim().isNotEmpty)
+        song.genre.trim(),
+  ];
+  final genre = top(known, 0.3);
+  final second = genre == null ? null : top(known, 0.2, genre);
+  final decade = top([
+    for (final song in songs)
+      if (int.tryParse(song.year) case final year? when year > 1900)
+        '${year ~/ 10 * 10}s',
+  ], 0.5);
+  final artist = top([
+    for (final song in songs)
+      if (song.artist != 'Unknown artist') song.artist,
+  ], 0.5);
+
+  // The suffix varies with the songs, so two playlists rarely share a name.
+  const suffixes = ['Mix', 'Session', 'Rotation', 'Selection'];
+  final suffix =
+      suffixes[songs.fold(0, (sum, s) => sum + s.id.hashCode) %
+          suffixes.length];
+  final time = now ?? DateTime.now();
+  const days = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+  final part = switch (time.hour) {
+    < 5 => 'Late Night',
+    < 12 => 'Morning',
+    < 17 => 'Afternoon',
+    < 21 => 'Evening',
+    _ => 'Night',
+  };
+  final base = switch ((genre, second, decade, artist)) {
+    (_, _, _, final artist?) when songs.length > 1 && genre == null =>
+      'Mostly $artist',
+    (final g?, final s?, _, _) => '$g & $s $suffix',
+    (final g?, _, final d?, _) => '$d $g $suffix',
+    (final g?, _, _, final a?) => '$g with $a',
+    (final g?, _, _, _) => '$g $suffix',
+    (_, _, final d?, _) => '$d $suffix',
+    _ => '${days[time.weekday - 1]} $part $suffix',
+  };
+  final names = {for (final name in taken) name.toLowerCase()};
+  var name = base;
+  for (var n = 2; names.contains(name.toLowerCase()); n++) {
+    name = '$base $n';
+  }
+  return name;
+}
