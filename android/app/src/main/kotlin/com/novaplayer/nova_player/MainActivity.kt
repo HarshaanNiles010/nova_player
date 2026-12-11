@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -42,6 +43,7 @@ class MainActivity : AudioServiceActivity() {
     private var pendingMusicFolderResult: MethodChannel.Result? = null
     // Backup and playlist files: the result and, when saving, the text to write.
     private var pendingFile: Pair<MethodChannel.Result, String?>? = null
+    private var pendingImage: MethodChannel.Result? = null
     private var pendingTrashResult: MethodChannel.Result? = null
     // Songs waiting for the user's OK to change their files.
     private var pendingTagWrite: Pair<List<Map<String, Any?>>, MethodChannel.Result>? = null
@@ -290,6 +292,7 @@ class MainActivity : AudioServiceActivity() {
                     call.argument<String>("text") ?: "",
                     result
                 )
+                "pickImage" -> pickImage(result)
                 "openTextFile" -> pickFile(
                     Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
@@ -451,6 +454,54 @@ class MainActivity : AudioServiceActivity() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), MUSIC_FOLDER_REQUEST)
     }
 
+    /** Opens Android's picker for an image to use as a cover. */
+    private fun pickImage(result: MethodChannel.Result) {
+        if (pendingImage != null) {
+            result.error("REQUEST_IN_PROGRESS", "Image picker already open", null)
+            return
+        }
+        pendingImage = result
+        @Suppress("DEPRECATION")
+        startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),
+            IMAGE_REQUEST
+        )
+    }
+
+    /**
+     * [uri]'s image as a JPEG at most 1200 pixels across: a phone photo would
+     * otherwise be saved at full size once for every song of the album.
+     */
+    private fun coverFromImage(uri: Uri): ByteArray {
+        val limit = 1200
+        val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // Also turns photos the right way up, from their EXIF data.
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
+                val scale = minOf(1.0, limit.toDouble() / maxOf(info.size.width, info.size.height))
+                decoder.setTargetSize(
+                    (info.size.width * scale).toInt().coerceAtLeast(1),
+                    (info.size.height * scale).toInt().coerceAtLeast(1),
+                )
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } else {
+            val full = contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }
+                ?: error("Not an image")
+            val scale = minOf(1.0, limit.toDouble() / maxOf(full.width, full.height))
+            if (scale < 1.0) {
+                Bitmap.createScaledBitmap(full, (full.width * scale).toInt(), (full.height * scale).toInt(), true)
+                    .also { full.recycle() }
+            } else {
+                full
+            }
+        }
+        return ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            bitmap.recycle()
+            out.toByteArray()
+        }
+    }
+
     /** Opens Android's file picker; saves [text] to the picked file, or reads it when null. */
     private fun pickFile(intent: Intent, text: String?, result: MethodChannel.Result) {
         if (pendingFile != null) {
@@ -556,6 +607,23 @@ class MainActivity : AudioServiceActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == IMAGE_REQUEST) {
+            val result = pendingImage ?: return
+            pendingImage = null
+            val uri = data?.data
+            if (resultCode != RESULT_OK || uri == null) {
+                result.success(null) // cancelled
+                return
+            }
+            libraryExecutor.execute {
+                val bytes = runCatching { coverFromImage(uri) }.getOrNull()
+                runOnUiThread {
+                    if (bytes == null) result.error("IMAGE", "Could not read that image.", null)
+                    else result.success(bytes)
+                }
+            }
+            return
+        }
         if (requestCode == WRITE_REQUEST) {
             val (songs, result) = pendingTagWrite ?: return
             pendingTagWrite = null
@@ -876,5 +944,6 @@ class MainActivity : AudioServiceActivity() {
         private const val CAPTURE_PERMISSION_REQUEST = 1006
         private const val WRITE_REQUEST = 1007
         private const val BACKUP_FOLDER_REQUEST = 1008
+        private const val IMAGE_REQUEST = 1009
     }
 }

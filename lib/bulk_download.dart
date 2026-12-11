@@ -409,7 +409,12 @@ class BulkDownload extends ChangeNotifier {
 }
 
 /// An artist or album to download for, instead of the whole library.
-typedef BulkScope = ({String label, String detail, bool Function(Song) has});
+typedef BulkScope = ({
+  String label,
+  String detail,
+  bool album,
+  bool Function(Song) has,
+});
 
 /// Artists and albums in [library] whose name contains [query], ignoring
 /// case; names that start with it first, at most [limit].
@@ -446,6 +451,7 @@ List<BulkScope> findScopes(List<Song> library, String query, {int limit = 10}) {
           (
             label: name,
             detail: 'Artist · ${songs(n)}',
+            album: false,
             has: (s) =>
                 s.artist.toLowerCase() == lower ||
                 s.albumArtist.toLowerCase() == lower,
@@ -459,6 +465,7 @@ List<BulkScope> findScopes(List<Song> library, String query, {int limit = 10}) {
             (
               label: title,
               detail: 'Album by $artist · ${songs(n)}',
+              album: true,
               has: (s) =>
                   s.album.toLowerCase() == album &&
                   s.albumArtist.toLowerCase() == by,
@@ -517,6 +524,41 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
     super.dispose();
   }
 
+  var _settingCover = false;
+
+  /// Saves a picked image as [scope]'s cover, and with "Write into the
+  /// files" on, puts it inside the songs too.
+  Future<void> _coverFromPhone(BulkScope scope) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) =>
+        messenger.showSnackBar(SnackBar(content: Text(text)));
+    setState(() => _settingCover = true);
+    try {
+      final image = await MusicLibrary().pickImage();
+      if (image == null) return;
+      final songs = _songs;
+      for (final song in songs) {
+        await MusicLibrary().saveCover(song, image);
+      }
+      if (!BulkDownload.instance.embed) {
+        return say('Cover set for ${scope.label}');
+      }
+      final done = await MusicLibrary().writeIntoFiles(songs);
+      say(switch (done) {
+        null => 'Cover set for ${scope.label}; the files were not changed',
+        (written: 0, error: final String error) =>
+          'Cover set, but not written into the files: $error',
+        (written: final n, error: _) =>
+          'Cover set for ${scope.label} and written into '
+              '$n ${n == 1 ? 'file' : 'files'}',
+      });
+    } on PlatformException catch (e) {
+      say(e.message ?? 'Could not use that image.');
+    } finally {
+      if (mounted) setState(() => _settingCover = false);
+    }
+  }
+
   List<Song> get _songs => switch (_scope) {
     final scope? => widget.library.where(scope.has).toList(),
     null => widget.library,
@@ -524,15 +566,32 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
 
   Widget _scopePicker(BulkDownload bulk) {
     if (_scope case final scope?) {
-      return ListTile(
-        leading: const Icon(Icons.filter_alt_outlined),
-        title: Text('Only ${scope.label}'),
-        subtitle: Text(scope.detail),
-        trailing: IconButton(
-          tooltip: 'Whole library',
-          onPressed: bulk.running ? null : () => setState(() => _scope = null),
-          icon: const Icon(Icons.close_rounded),
-        ),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.filter_alt_outlined),
+            title: Text('Only ${scope.label}'),
+            subtitle: Text(scope.detail),
+            trailing: IconButton(
+              tooltip: 'Whole library',
+              onPressed: bulk.running
+                  ? null
+                  : () => setState(() => _scope = null),
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ),
+          if (scope.album)
+            ListTile(
+              leading: const Icon(Icons.add_photo_alternate_outlined),
+              title: const Text('Use an image from your phone'),
+              subtitle: const Text(
+                'As this album\'s cover, in place of any downloaded one',
+              ),
+              enabled: !bulk.running && !bulk.writing && !_settingCover,
+              onTap: () => _coverFromPhone(scope),
+            ),
+        ],
       );
     }
     final matches = findScopes(widget.library, _search.text);
@@ -555,9 +614,7 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
         for (final match in matches)
           ListTile(
             leading: Icon(
-              match.detail.startsWith('Artist')
-                  ? Icons.person_outline_rounded
-                  : Icons.album_outlined,
+              match.album ? Icons.album_outlined : Icons.person_outline_rounded,
             ),
             title: Text(
               match.label,

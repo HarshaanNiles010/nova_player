@@ -265,6 +265,11 @@ class MusicLibrary {
     );
   }
 
+  /// Lets the user pick an image, as a JPEG at most 1200 pixels across;
+  /// null when cancelled.
+  Future<Uint8List?> pickImage() =>
+      _channel.invokeMethod<Uint8List>('pickImage');
+
   /// Lets the user pick where to save [text]; false when cancelled.
   Future<bool> saveTextFile(String name, String mimeType, String text) async =>
       await _channel.invokeMethod<String>('saveTextFile', {
