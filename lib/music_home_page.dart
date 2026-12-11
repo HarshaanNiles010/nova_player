@@ -546,8 +546,9 @@ class _MusicHomePageState extends State<MusicHomePage>
     if (mounted && _player.currentSong?.id != opened) _revealCurrentSong();
   }
 
-  /// Brings the playing song on screen, unless it already is.
-  void _revealCurrentSong() {
+  /// Brings the playing song on screen, unless it already is; false when it
+  /// is not in the list shown (a search or filter left it out).
+  bool _revealCurrentSong() {
     final list = _listKey.currentContext?.findRenderObject();
     final id = _player.currentSong?.id;
     final index = _rows.indexWhere(
@@ -555,10 +556,10 @@ class _MusicHomePageState extends State<MusicHomePage>
           row is Song && row.id == id ||
           row is List<Song> && row.any((song) => song.id == id),
     );
+    if (index < 0) return false;
     if (list is! RenderSliverFixedExtentBoxAdaptor ||
-        index < 0 ||
         !_scrollController.hasClients) {
-      return;
+      return true;
     }
     final rowHeight = list.itemExtent!;
     final top = list.constraints.precedingScrollExtent + index * rowHeight;
@@ -568,11 +569,12 @@ class _MusicHomePageState extends State<MusicHomePage>
     final coveredBelow = _floatingMini ? _floatingMiniInset : 0.0;
     if (top >= position.pixels + covered &&
         top + rowHeight <= position.pixels + viewport - coveredBelow) {
-      return;
+      return true;
     }
     _scrollController.jumpTo(
       (top - (viewport - rowHeight) / 2).clamp(0.0, position.maxScrollExtent),
     );
+    return true;
   }
 
   @override
@@ -884,7 +886,30 @@ class _MusicHomePageState extends State<MusicHomePage>
                   Positioned(
                     right: 56,
                     bottom: _floatingMini ? _floatingMiniInset : 16,
-                    child: _BackToTopButton(controller: _scrollController),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _BackToTopButton(controller: _scrollController),
+                        const SizedBox(height: 12),
+                        ListenableBuilder(
+                          listenable: _player,
+                          builder: (context, _) => _player.currentSong == null
+                              ? const SizedBox.shrink()
+                              : FloatingActionButton.small(
+                                  heroTag: 'go-to-playing',
+                                  tooltip: 'Go to the playing song',
+                                  onPressed: () {
+                                    if (!_revealCurrentSong()) {
+                                      _showMessage(
+                                        'The playing song is not in this list.',
+                                      );
+                                    }
+                                  },
+                                  child: const Icon(Icons.my_location_rounded),
+                                ),
+                        ),
+                      ],
+                    ),
                   ),
                   if (_floatingMini)
                     Positioned(
