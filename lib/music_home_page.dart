@@ -1064,6 +1064,16 @@ class _MusicHomePageState extends State<MusicHomePage>
                   onTap: (song) =>
                       selecting ? toggleSelected(song) : _play(song),
                   onLongPress: toggleSelected,
+                  menuItems: (song) => songMenuItems(
+                    onPlayNext: () => _playNextOne(song),
+                    onQueue: () => _addToQueue(song),
+                    onOtherQueue: () =>
+                        _showAddToQueues(context, [song], _player, _notify),
+                    onPlaylist: () => showAddToPlaylist(context, [song]),
+                    onTrash: () => _trash([song], _player.library, _notify),
+                    onActions: () =>
+                        showSongActions(context, song: song, player: _player),
+                  ),
                 ),
               );
             }
@@ -1215,6 +1225,35 @@ class _Header extends StatelessWidget {
     );
   }
 }
+
+/// A song's ⋮ menu: an item for each action given, in this order.
+List<PopupMenuEntry<void>> songMenuItems({
+  VoidCallback? onPlayNext,
+  VoidCallback? onQueue,
+  VoidCallback? onOtherQueue,
+  VoidCallback? onPlaylist,
+  VoidCallback? onTrash,
+  VoidCallback? onActions,
+}) => [
+  for (final (action, icon, label) in [
+    (onPlayNext, Icons.playlist_play_rounded, 'Play next'),
+    (onQueue, Icons.queue_music_rounded, 'Add to queue'),
+    (onOtherQueue, Icons.add_to_queue_rounded, 'Add to another queue'),
+    (onPlaylist, Icons.playlist_add_rounded, 'Add to playlist'),
+    (onTrash, Icons.delete_outline_rounded, 'Move to trash'),
+    (onActions, Icons.more_horiz_rounded, 'More'),
+  ])
+    if (action != null)
+      // onTap, not onSelected: a void item's null value counts as a cancel.
+      PopupMenuItem<void>(
+        onTap: action,
+        child: ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(icon),
+          title: Text(label),
+        ),
+      ),
+];
 
 class SongTile extends StatelessWidget {
   const SongTile({
@@ -1374,37 +1413,14 @@ class SongTile extends StatelessWidget {
               PopupMenuButton<void>(
                 tooltip: 'Song actions',
                 // onTap, not onSelected: a void item's null value counts as a cancel.
-                itemBuilder: (context) => [
-                  for (final (action, icon, label) in [
-                    (onPlayNext, Icons.playlist_play_rounded, 'Play next'),
-                    (onQueue, Icons.queue_music_rounded, 'Add to queue'),
-                    (
-                      onOtherQueue,
-                      Icons.add_to_queue_rounded,
-                      'Add to another queue',
-                    ),
-                    (onPlaylist, Icons.playlist_add_rounded, 'Add to playlist'),
-                    (onTrash, Icons.delete_outline_rounded, 'Move to trash'),
-                  ])
-                    if (action != null)
-                      PopupMenuItem<void>(
-                        onTap: action,
-                        child: ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(icon),
-                          title: Text(label),
-                        ),
-                      ),
-                  if (onActions != null)
-                    PopupMenuItem<void>(
-                      onTap: onActions,
-                      child: const ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.more_horiz_rounded),
-                        title: Text('More'),
-                      ),
-                    ),
-                ],
+                itemBuilder: (_) => songMenuItems(
+                  onPlayNext: onPlayNext,
+                  onQueue: onQueue,
+                  onOtherQueue: onOtherQueue,
+                  onPlaylist: onPlaylist,
+                  onTrash: onTrash,
+                  onActions: onActions,
+                ),
               ),
             ],
           ),
@@ -1500,10 +1516,14 @@ class _SongGridRow extends StatelessWidget {
     required this.selectedIds,
     required this.onTap,
     required this.onLongPress,
+    this.menuItems,
   });
 
   final List<Song> songs;
   final int columns;
+
+  /// A card's ⋮ menu; no button when null (the size prototype).
+  final List<PopupMenuEntry<void>> Function(Song song)? menuItems;
   final String? activeId;
 
   /// Ticked songs; null when the list is not selecting.
@@ -1552,24 +1572,46 @@ class _SongGridRow extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 6),
-                          Text(
-                            songs[i].title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w500,
-                              color: songs[i].id == activeId
-                                  ? colors.primary
-                                  : null,
-                            ),
-                          ),
-                          Text(
-                            songs[i].artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      songs[i].title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w500,
+                                            color: songs[i].id == activeId
+                                                ? colors.primary
+                                                : null,
+                                          ),
+                                    ),
+                                    Text(
+                                      songs[i].artist,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (menuItems case final items?)
+                                PopupMenuButton<void>(
+                                  tooltip: 'Song actions',
+                                  itemBuilder: (_) => items(songs[i]),
+                                )
+                              // Same height as the button, so the prototype
+                              // row measures what the real rows need.
+                              else
+                                const SizedBox(height: 48),
+                            ],
                           ),
                         ],
                       ),
