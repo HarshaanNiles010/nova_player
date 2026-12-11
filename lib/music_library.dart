@@ -228,15 +228,39 @@ class MusicLibrary {
     return done;
   }
 
+  /// Files done and in all, while [writeIntoFiles] runs; null otherwise.
+  static final writeProgress = ValueNotifier<(int, int)?>(null);
+
   /// Writes each song's lyrics and downloaded cover into its file's tags,
   /// after the user allows it. Null when they decline. [tags] by song id:
   /// text tags to always [set], and to [fill] only where the file has none
   /// (keys: title, artist, album, albumArtist, year, genre, track).
-  Future<({int written, String? error})?> writeIntoFiles(
+  /// [clearLyrics] takes the lyrics out of the files instead. Files that
+  /// already hold all of it are left alone and counted as [unchanged].
+  Future<({int written, int unchanged, String? error})?> writeIntoFiles(
     List<Song> songs, {
     Map<String, ({Map<String, String> set, Map<String, String> fill})> tags =
         const {},
+    bool clearLyrics = false,
   }) async {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'writeProgress') {
+        final args = call.arguments as Map;
+        writeProgress.value = (args['done'] as int, args['total'] as int);
+      }
+    });
+    try {
+      return await _writeIntoFiles(songs, tags, clearLyrics);
+    } finally {
+      writeProgress.value = null;
+    }
+  }
+
+  Future<({int written, int unchanged, String? error})?> _writeIntoFiles(
+    List<Song> songs,
+    Map<String, ({Map<String, String> set, Map<String, String> fill})> tags,
+    bool clearLyrics,
+  ) async {
     final answer = await _channel.invokeMapMethod<String, Object?>(
       'writeIntoFiles',
       {
@@ -247,9 +271,10 @@ class MusicLibrary {
               'fileName': song.fileName,
               'path': song.path,
               // One CUE track's lyrics do not belong to the whole file.
-              'lyrics': song.cueTrack > 0
+              'lyrics': song.cueTrack > 0 || clearLyrics
                   ? null
                   : await loadLyrics(song, remember: false),
+              if (clearLyrics) 'clearLyrics': true,
               if (tags[song.id] case final t?) ...{
                 'set': t.set,
                 'fill': t.fill,
@@ -261,9 +286,50 @@ class MusicLibrary {
     if (answer == null) return null;
     return (
       written: answer['written'] as int,
+      unchanged: answer['unchanged'] as int? ?? 0,
       error: answer['error'] as String?,
     );
   }
+
+  /// Deletes the lyrics Nova downloaded for [songs] into its own storage,
+  /// and returns how many, with the songs whose files hold those same lyrics, which Nova
+  /// wrote there, for [writeIntoFiles] with clearLyrics. Lyrics the files
+  /// or a lyrics folder had of their own are kept.
+  Future<({int removed, List<Song> inFiles})> removeDownloadedLyrics(
+    List<Song> songs,
+  ) async {
+    final inFiles = <Song>[];
+    var removed = 0;
+    for (final song in songs) {
+      if (song.cueTrack > 0) continue;
+      final file = await _appLyrics('${_lyricsBase(song)}.lrc');
+      if (!await file.exists()) continue;
+      final saved = (await file.readAsString()).trim();
+      final found = await _channel
+          .invokeMethod<String>('getLyrics', {
+            'uri': song.uri.toString(),
+            'fileName': _lyricsFileName(song),
+          })
+          .catchError((Object _) => null);
+      if (found != null && found.trim() == saved) inFiles.add(song);
+      await file.delete();
+      removed++;
+      _lyrics.remove(song.id);
+    }
+    return (removed: removed, inFiles: inFiles);
+  }
+
+  /// Whether Nova has "All files access", so writing into files needs no
+  /// question from Android each time (Android 11 and newer).
+  Future<bool> hasAllFilesAccess() async =>
+      await _channel
+          .invokeMethod<bool>('hasAllFilesAccess')
+          .catchError((Object _) => false) ??
+      false;
+
+  /// Opens Android's "All files access" setting for Nova.
+  Future<void> openAllFilesAccess() =>
+      _channel.invokeMethod<void>('openAllFilesAccess');
 
   /// Lets the user pick an image, as a JPEG at most 1200 pixels across;
   /// null when cancelled.

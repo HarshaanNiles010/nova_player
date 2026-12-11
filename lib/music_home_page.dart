@@ -5327,8 +5327,11 @@ Future<String> _writeIntoFile(Song song) async {
     final done = await MusicLibrary().writeIntoFiles([song]);
     return switch (done) {
       null => 'Nothing changed',
-      (written: 0, error: final String error) => 'Could not write: $error',
-      (written: 0, error: null) => 'No downloaded lyrics or cover to write',
+      (written: 0, unchanged: _, error: final String error) =>
+        'Could not write: $error',
+      (written: 0, unchanged: > 0, error: null) => 'Already in the file',
+      (written: 0, unchanged: _, error: null) =>
+        'No downloaded lyrics or cover to write',
       _ => 'Saved into ${song.fileName}',
     };
   } on PlatformException catch (error) {

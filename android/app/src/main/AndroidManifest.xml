@@ -4,6 +4,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- Optional "All files access", granted by hand in Settings: lets "Write into the
+         files" change songs without Android asking each time. Sideloaded app, so no
+         Play policy applies. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Only for the optional visualizer: reads the player's own output, never the mic. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

@@ -43,10 +43,12 @@ class MainActivity : AudioServiceActivity() {
     private var pendingMusicFolderResult: MethodChannel.Result? = null
     // Backup and playlist files: the result and, when saving, the text to write.
     private var pendingFile: Pair<MethodChannel.Result, String?>? = null
+    /** Reports progress of long work back to Dart. */
+    private var musicChannel: MethodChannel? = null
     private var pendingImage: MethodChannel.Result? = null
     private var pendingTrashResult: MethodChannel.Result? = null
     // Songs waiting for the user's OK to change their files.
-    private var pendingTagWrite: Pair<List<Map<String, Any?>>, MethodChannel.Result>? = null
+    private var pendingTagWrite: Triple<List<TagWrite>, Int, MethodChannel.Result>? = null
     private var pendingCaptureResult: MethodChannel.Result? = null
 
     // Library scans read many files; keep them off the UI thread and in order.
@@ -103,7 +105,7 @@ class MainActivity : AudioServiceActivity() {
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.novaplayer/music_library"
-        ).setMethodCallHandler { call, result ->
+        ).also { musicChannel = it }.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getSongs" -> loadSongs(call.argument<Boolean>("quick") ?: false, result)
                 "getLyrics" -> loadLyrics(
@@ -293,6 +295,20 @@ class MainActivity : AudioServiceActivity() {
                     result
                 )
                 "pickImage" -> pickImage(result)
+                "hasAllFilesAccess" -> result.success(
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+                )
+                "openAllFilesAccess" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        startActivity(
+                            Intent(
+                                android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:$packageName"),
+                            )
+                        )
+                    }
+                    result.success(null)
+                }
                 "openTextFile" -> pickFile(
                     Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
@@ -554,52 +570,88 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
-    /** Asks once to change every song's file, then writes their lyrics and saved covers. */
+    /** One song's planned write: what goes in, read from its map from Dart. */
+    private class TagWrite(song: Map<String, Any?>, cover: (String) -> ByteArray?) {
+        val uri = song["uri"] as String?
+        val fileName = song["fileName"] as String?
+        val path = song["path"] as String?
+        val lyrics = song["lyrics"] as String?
+        val clearLyrics = song["clearLyrics"] == true
+        @Suppress("UNCHECKED_CAST")
+        val set = song["set"] as Map<String, String>? ?: emptyMap()
+        @Suppress("UNCHECKED_CAST")
+        val fill = song["fill"] as Map<String, String>? ?: emptyMap()
+        val cover = fileName?.let(cover)
+        val hasAnything = uri != null && fileName != null &&
+            (!lyrics.isNullOrBlank() || cover != null || set.isNotEmpty() || fill.isNotEmpty() || clearLyrics)
+    }
+
+    /**
+     * Finds the songs whose files would really change (reading tags in place
+     * is quick, copying a big FLAC is not), asks Android once for those, then
+     * writes them. Files that already hold it all are counted as unchanged.
+     */
     private fun writeIntoFiles(songs: List<Map<String, Any?>>, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             result.error("UNSUPPORTED", "Writing into files needs Android 11 or newer.", null)
             return
         }
-        val media = songs.mapNotNull { it["uri"] as String? }.map(Uri::parse)
-            .filter { it.authority == MediaStore.AUTHORITY }
-        if (media.isEmpty()) {
-            runTagWrites(songs, result)
-            return
+        libraryExecutor.execute {
+            val planned = songs.map { TagWrite(it, lrcFolder::savedCover) }.filter { it.hasAnything }
+            val todo = planned.filter {
+                TagWriter.wouldChange(it.path, it.lyrics, it.clearLyrics, it.cover, it.set, it.fill)
+            }
+            val unchanged = planned.size - todo.size
+            runOnUiThread {
+                val media = todo.mapNotNull { it.uri }.map(Uri::parse)
+                    .filter { it.authority == MediaStore.AUTHORITY }
+                if (media.isEmpty() || Environment.isExternalStorageManager()) {
+                    runTagWrites(todo, unchanged, result)
+                    return@runOnUiThread
+                }
+                pendingTagWrite = Triple(todo, unchanged, result)
+                @Suppress("DEPRECATION")
+                startIntentSenderForResult(
+                    MediaStore.createWriteRequest(contentResolver, media).intentSender,
+                    WRITE_REQUEST, null, 0, 0, 0
+                )
+            }
         }
-        pendingTagWrite = songs to result
-        @Suppress("DEPRECATION")
-        startIntentSenderForResult(
-            MediaStore.createWriteRequest(contentResolver, media).intentSender,
-            WRITE_REQUEST, null, 0, 0, 0
-        )
     }
 
-    /** Answers how many files were written and the first error, if any. */
-    private fun runTagWrites(songs: List<Map<String, Any?>>, result: MethodChannel.Result) {
+    /**
+     * Answers how many files were written, how many already had it all, and
+     * the first error, if any; reports each file done as "writeProgress".
+     */
+    private fun runTagWrites(todo: List<TagWrite>, unchanged: Int, result: MethodChannel.Result) {
         libraryExecutor.execute {
             var written = 0
             var error: String? = null
             val paths = mutableListOf<String>()
-            for (song in songs) {
-                val fileName = song["fileName"] as String? ?: continue
-                val lyrics = song["lyrics"] as String?
-                @Suppress("UNCHECKED_CAST")
-                val set = song["set"] as Map<String, String>? ?: emptyMap()
-                @Suppress("UNCHECKED_CAST")
-                val fill = song["fill"] as Map<String, String>? ?: emptyMap()
-                val cover = lrcFolder.savedCover(fileName)
-                if (lyrics.isNullOrBlank() && cover == null && set.isEmpty() && fill.isEmpty()) continue
+            for ((index, song) in todo.withIndex()) {
+                runOnUiThread {
+                    musicChannel?.invokeMethod("writeProgress", mapOf("done" to index, "total" to todo.size))
+                }
                 try {
-                    TagWriter.write(this, Uri.parse(song["uri"] as String), fileName, lyrics, cover, set, fill)
+                    TagWriter.write(
+                        this, Uri.parse(song.uri), song.fileName!!, song.lyrics, song.cover,
+                        song.set, song.fill, song.clearLyrics,
+                        path = song.path?.takeIf {
+                            it.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                                Environment.isExternalStorageManager()
+                        },
+                    )
                     written++
-                    (song["path"] as String?)?.takeIf { it.isNotEmpty() }?.let(paths::add)
+                    song.path?.takeIf { it.isNotEmpty() }?.let(paths::add)
                 } catch (e: Exception) {
-                    if (error == null) error = "$fileName: ${e.message ?: e.javaClass.simpleName}"
+                    if (error == null) error = "${song.fileName}: ${e.message ?: e.javaClass.simpleName}"
                 }
             }
             // Lets other apps see the new tags.
             if (paths.isNotEmpty()) MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null)
-            runOnUiThread { result.success(mapOf("written" to written, "error" to error)) }
+            runOnUiThread {
+                result.success(mapOf("written" to written, "unchanged" to unchanged, "error" to error))
+            }
         }
     }
 
@@ -625,9 +677,9 @@ class MainActivity : AudioServiceActivity() {
             return
         }
         if (requestCode == WRITE_REQUEST) {
-            val (songs, result) = pendingTagWrite ?: return
+            val (todo, unchanged, result) = pendingTagWrite ?: return
             pendingTagWrite = null
-            if (resultCode == RESULT_OK) runTagWrites(songs, result) else result.success(null)
+            if (resultCode == RESULT_OK) runTagWrites(todo, unchanged, result) else result.success(null)
             return
         }
         if (requestCode == BACKUP_FOLDER_REQUEST) {

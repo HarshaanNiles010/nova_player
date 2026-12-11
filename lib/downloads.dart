@@ -241,9 +241,16 @@ Future<void> deleteFontFiles(String name) async {
 /// Lyrics for [song] from the first open-source source that has them:
 /// LRCLIB, then lyrics-api (synced), then lyrics.ovh (plain). Null when none
 /// has them. Throws when no source with an answer could be reached.
-Future<String?> fetchLyrics(Song song) async {
+///
+/// [strict], for downloads nobody checks: LRCLIB only, whose matches agree
+/// on the song's length; the other two match title and artist alone and can
+/// give an instrumental another song's words.
+Future<String?> fetchLyrics(Song song, {bool strict = false}) async {
   Object? unreachable;
-  for (final source in [_lrclib, _lyricsApi, _lyricsOvh]) {
+  for (final source in [
+    _lrclib,
+    if (!strict) ...[_lyricsApi, _lyricsOvh],
+  ]) {
     try {
       if (await source(song) case final lyrics?) return lyrics;
     } on HttpException {
@@ -268,7 +275,10 @@ Future<String?> _lrclib(Song song) async {
         'duration': '$seconds',
       }),
     );
-    return lrclibLyrics(jsonDecode(utf8.decode(exact)));
+    final record = jsonDecode(utf8.decode(exact));
+    // An instrumental has no words; looking further only finds wrong ones.
+    if (record case {'instrumental': true}) return null;
+    return lrclibLyrics(record);
   } on HttpException {
     // Not found with this album and length; search by title and artist.
   }

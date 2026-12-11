@@ -62,6 +62,39 @@ object TagWriter {
         }
     }
 
+    /**
+     * Whether [write] would change the file at [path], read in place; true
+     * when it cannot be read that way, so the full write decides.
+     */
+    fun wouldChange(
+        path: String?,
+        lyrics: String?,
+        clearLyrics: Boolean,
+        cover: ByteArray?,
+        set: Map<String, String>,
+        fill: Map<String, String>,
+    ): Boolean {
+        if (path.isNullOrEmpty()) return true
+        return try {
+            TagOptionSingleton.getInstance().isAndroid = true
+            val tag = AudioFileIO.read(File(path)).tag ?: return true
+            val current = tag.getFirst(FieldKey.LYRICS).orEmpty()
+            (!lyrics.isNullOrBlank() && current != lyrics) ||
+                (clearLyrics && current.isNotEmpty()) ||
+                (cover != null && tag.firstArtwork?.binaryData?.contentEquals(cover) != true) ||
+                set.any { (name, value) ->
+                    val key = fields[name]
+                    key != null && value.isNotBlank() && tag.getFirst(key) != value
+                } ||
+                fill.any { (name, value) ->
+                    val key = fields[name]
+                    key != null && value.isNotBlank() && tag.getFirst(key).isNullOrBlank()
+                }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     /** [set] tags are always written; [fill] ones only where the file has none. */
     fun write(
         context: Context,
@@ -71,6 +104,8 @@ object TagWriter {
         cover: ByteArray?,
         set: Map<String, String> = emptyMap(),
         fill: Map<String, String> = emptyMap(),
+        clearLyrics: Boolean = false,
+        path: String? = null,
     ) {
         TagOptionSingleton.getInstance().isAndroid = true
         val extension = fileName.substringAfterLast('.', "").lowercase()
@@ -83,6 +118,7 @@ object TagWriter {
             val audio = AudioFileIO.read(copy)
             val tag = audio.tagOrCreateAndSetDefault
             if (!lyrics.isNullOrBlank()) tag.setField(FieldKey.LYRICS, lyrics)
+            if (clearLyrics) tag.deleteField(FieldKey.LYRICS)
             for ((name, value) in set) {
                 fields[name]?.let { if (value.isNotBlank()) tag.setField(it, value) }
             }
@@ -93,9 +129,10 @@ object TagWriter {
             if (cover != null) setCover(tag, cover)
             audio.commit()
             AudioFileIO.read(copy) // throws if the edited copy is unreadable
-            context.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
-                copy.inputStream().use { it.copyTo(out) }
-            }
+            // With "All files access" the file is written by its path, which
+            // needs no per-file permission from Android.
+            val out = if (path != null) File(path).outputStream() else context.contentResolver.openOutputStream(uri, "wt")!!
+            out.use { stream -> copy.inputStream().use { it.copyTo(stream) } }
         } finally {
             copy.delete()
         }

@@ -296,7 +296,7 @@ class BulkDownload extends ChangeNotifier {
     if (await MusicLibrary().loadLyrics(song, remember: false) != null) {
       return;
     }
-    final found = await fetchLyrics(song);
+    final found = await fetchLyrics(song, strict: true);
     if (found == null) {
       notFound++;
     } else {
@@ -337,47 +337,94 @@ class BulkDownload extends ChangeNotifier {
 
   /// Writes the last run's covers, lyrics and tags into the files; Android
   /// asks first, once for every 500 files.
-  Future<void> writeFiles() async {
-    if (writing || _pendingSongs.isEmpty) return;
+  Future<void> writeFiles() => _writing(() async {
+    final done = await _writeChunks(_pendingSongs, tags: _pendingTags);
+    if (!done.declined) {
+      _pendingSongs = const [];
+      _pendingTags = const {};
+    }
+    return done.declined && done.written == 0
+        ? 'Nothing written: Android was not allowed to change the files.'
+        : _wrote(done);
+  });
+
+  /// Deletes the lyrics Nova downloaded for [songs], and takes them out of
+  /// the files it wrote them into.
+  Future<void> removeLyrics(List<Song> songs) => _writing(() async {
+    final found = await MusicLibrary().removeDownloadedLyrics(songs);
+    if (found.removed == 0) return 'No downloaded lyrics to remove.';
+    final removed =
+        'Removed downloaded lyrics from ${found.removed} '
+        '${found.removed == 1 ? 'song' : 'songs'}';
+    if (found.inFiles.isEmpty) return '$removed.';
+    final done = await _writeChunks(found.inFiles, clearLyrics: true);
+    return done.declined && done.written == 0
+        ? '$removed. The files still have them: Android was not allowed to '
+              'change them.'
+        : '$removed. ${_wrote(done)}';
+  });
+
+  String _wrote(
+    ({int written, int unchanged, String? error, bool declined}) done,
+  ) =>
+      'Wrote into ${done.written} ${done.written == 1 ? 'file' : 'files'}'
+      '${done.unchanged > 0 ? ', ${done.unchanged} already up to date' : ''}'
+      '${done.error == null ? '' : '. Some could not be written: ${done.error}'}';
+
+  Future<void> _writing(Future<String> Function() work) async {
+    if (writing || running) return;
     writing = true;
     writeMessage = null;
     notifyListeners();
-    var written = 0;
-    String? error;
-    var declined = false;
+    var changed = false;
     try {
-      for (var i = 0; i < _pendingSongs.length; i += 500) {
-        final chunk = _pendingSongs.sublist(
-          i,
-          i + 500 > _pendingSongs.length ? _pendingSongs.length : i + 500,
-        );
-        final answer = await MusicLibrary().writeIntoFiles(
-          chunk,
-          tags: _pendingTags,
-        );
-        if (answer == null) {
-          declined = true;
-          break;
-        }
-        written += answer.written;
-        error ??= answer.error;
-      }
-      writeMessage = declined && written == 0
-          ? 'Nothing written: Android was not allowed to change the files.'
-          : 'Wrote into $written ${written == 1 ? 'file' : 'files'}'
-                '${error == null ? '' : '. Some could not be written: $error'}';
-      if (!declined) {
-        _pendingSongs = const [];
-        _pendingTags = const {};
-      }
+      writeMessage = await work();
+      changed = true;
     } on PlatformException catch (e) {
       writeMessage = e.message ?? 'Could not write into the files.';
     } finally {
       writing = false;
       // The files' new tags show once the library reads them again.
-      if (written > 0) MusicLibrary.libraryChanged.value++;
+      if (changed) MusicLibrary.libraryChanged.value++;
       notifyListeners();
     }
+  }
+
+  /// [songs] through [MusicLibrary.writeIntoFiles], 500 at a time.
+  Future<({int written, int unchanged, String? error, bool declined})>
+  _writeChunks(
+    List<Song> songs, {
+    Map<String, ({Map<String, String> set, Map<String, String> fill})> tags =
+        const {},
+    bool clearLyrics = false,
+  }) async {
+    var written = 0;
+    var unchanged = 0;
+    String? error;
+    for (var i = 0; i < songs.length; i += 500) {
+      final answer = await MusicLibrary().writeIntoFiles(
+        songs.sublist(i, i + 500 > songs.length ? songs.length : i + 500),
+        tags: tags,
+        clearLyrics: clearLyrics,
+      );
+      if (answer == null) {
+        return (
+          written: written,
+          unchanged: unchanged,
+          error: error,
+          declined: true,
+        );
+      }
+      written += answer.written;
+      unchanged += answer.unchanged;
+      error ??= answer.error;
+    }
+    return (
+      written: written,
+      unchanged: unchanged,
+      error: error,
+      declined: false,
+    );
   }
 
   // The notification that keeps Nova running meanwhile (Android); shared with
@@ -490,7 +537,23 @@ class BulkDownloadPage extends StatefulWidget {
   State<BulkDownloadPage> createState() => _BulkDownloadPageState();
 }
 
-class _BulkDownloadPageState extends State<BulkDownloadPage> {
+class _BulkDownloadPageState extends State<BulkDownloadPage>
+    with WidgetsBindingObserver {
+  /// Null until known, and on platforms without the setting.
+  bool? _allFiles;
+
+  Future<void> _checkAllFiles() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final granted = await MusicLibrary().hasAllFilesAccess();
+    if (mounted) setState(() => _allFiles = granted);
+  }
+
+  // Back from Android's settings: the switch there may have changed.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkAllFiles();
+  }
+
   final _search = TextEditingController();
 
   /// Null: the whole library.
@@ -502,6 +565,8 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
   void initState() {
     super.initState();
     BulkDownload.instance.addListener(_runChanged);
+    WidgetsBinding.instance.addObserver(this);
+    _checkAllFiles();
   }
 
   /// A run that ends with this page open asks to write right away; Android
@@ -520,8 +585,33 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
   @override
   void dispose() {
     BulkDownload.instance.removeListener(_runChanged);
+    WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
     super.dispose();
+  }
+
+  Future<void> _removeLyrics(BulkScope scope) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Remove downloaded lyrics of ${scope.label}?'),
+        content: const Text(
+          'Lyrics that came with the files or from your lyrics folder stay. '
+          'You can download them again afterwards.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (sure == true) await BulkDownload.instance.removeLyrics(_songs);
   }
 
   var _settingCover = false;
@@ -546,11 +636,12 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
       final done = await MusicLibrary().writeIntoFiles(songs);
       say(switch (done) {
         null => 'Cover set for ${scope.label}; the files were not changed',
-        (written: 0, error: final String error) =>
+        (written: 0, unchanged: _, error: final String error) =>
           'Cover set, but not written into the files: $error',
-        (written: final n, error: _) =>
-          'Cover set for ${scope.label} and written into '
-              '$n ${n == 1 ? 'file' : 'files'}',
+        (written: final n, unchanged: final same, error: _) =>
+          'Cover set for ${scope.label}; written into '
+              '$n ${n == 1 ? 'file' : 'files'}'
+              '${same > 0 ? ', $same already had it' : ''}',
       });
     } on PlatformException catch (e) {
       say(e.message ?? 'Could not use that image.');
@@ -580,6 +671,16 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
                   : () => setState(() => _scope = null),
               icon: const Icon(Icons.close_rounded),
             ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.speaker_notes_off_outlined),
+            title: const Text('Remove downloaded lyrics'),
+            subtitle: const Text(
+              'Deletes the lyrics Nova downloaded for these songs, and takes '
+              'them out of the files it wrote them into',
+            ),
+            enabled: !bulk.running && !bulk.writing,
+            onTap: () => _removeLyrics(scope),
           ),
           if (scope.album)
             ListTile(
@@ -665,7 +766,8 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
             SwitchListTile(
               title: const Text('Lyrics'),
               subtitle: const Text(
-                'For songs without any, from LRCLIB, lyrics-api or lyrics.ovh',
+                'For songs without any, from LRCLIB, only when the song '
+                'length matches; instrumentals are skipped',
               ),
               value: bulk.lyrics,
               onChanged: bulk.running ? null : (on) => bulk.choose(lyrics: on),
@@ -683,6 +785,18 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
                   ? null
                   : (on) => bulk.choose(embed: on),
             ),
+            if (bulk.embed && _allFiles == false)
+              ListTile(
+                leading: const Icon(Icons.admin_panel_settings_outlined),
+                title: const Text('Stop Android asking every time'),
+                subtitle: const Text(
+                  'Turn on "All files access" for Nova; it can then change '
+                  'songs without asking. It can also read and change your '
+                  'other files, so only allow it if you are happy with that.',
+                ),
+                trailing: const Icon(Icons.open_in_new_rounded),
+                onTap: MusicLibrary().openAllFilesAccess,
+              ),
             const SizedBox(height: 8),
             Card(
               child: Padding(
@@ -725,9 +839,27 @@ class _BulkDownloadPageState extends State<BulkDownloadPage> {
                     ],
                     if (bulk.writing) ...[
                       const SizedBox(height: 12),
-                      const LinearProgressIndicator(),
-                      const SizedBox(height: 8),
-                      const Text('Writing into the files...'),
+                      ValueListenableBuilder(
+                        valueListenable: MusicLibrary.writeProgress,
+                        builder: (context, progress, _) => Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            LinearProgressIndicator(
+                              value: progress == null || progress.$2 == 0
+                                  ? null
+                                  : progress.$1 / progress.$2,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              progress == null
+                                  ? 'Waiting for Android to allow it...'
+                                  : 'Writing into the files: '
+                                        '${progress.$1} of ${progress.$2}',
+                            ),
+                          ],
+                        ),
+                      ),
                     ] else if (bulk.pendingWrite > 0 && !bulk.running) ...[
                       const SizedBox(height: 12),
                       FilledButton.icon(
