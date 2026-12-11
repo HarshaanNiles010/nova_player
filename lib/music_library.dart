@@ -76,12 +76,15 @@ class MusicLibrary {
     Song song, {
     int columns = 400,
     bool remember = true,
-  }) => remember
-      ? _spectra.putIfAbsent(
-          '${song.id}-$columns',
-          () => _loadSpectrum(song, columns),
-        )
-      : _loadSpectrum(song, columns);
+  }) {
+    if (!remember) return _loadSpectrum(song, columns);
+    final key = '${song.id}-$columns';
+    // Each is 100-200 KB; the phone keeps them all on disk anyway.
+    if (!_spectra.containsKey(key) && _spectra.length >= 8) {
+      _spectra.remove(_spectra.keys.first);
+    }
+    return _spectra.putIfAbsent(key, () => _loadSpectrum(song, columns));
+  }
 
   static Future<Spectrum?> _loadSpectrum(Song song, int columns) => _channel
       .invokeMapMethod<String, Object?>('getSpectrum', {
@@ -240,7 +243,9 @@ class MusicLibrary {
               'fileName': song.fileName,
               'path': song.path,
               // One CUE track's lyrics do not belong to the whole file.
-              'lyrics': song.cueTrack > 0 ? null : await loadLyrics(song),
+              'lyrics': song.cueTrack > 0
+                  ? null
+                  : await loadLyrics(song, remember: false),
             },
         ],
       },
@@ -341,7 +346,13 @@ class MusicLibrary {
   Future<void> shareImage(Uint8List bytes) =>
       _channel.invokeMethod<void>('shareImage', {'bytes': bytes});
 
-  Future<String?> loadLyrics(Song song) => _lyrics[song.id] ??= _channel
+  /// [remember] false skips the in-memory copy, for library-wide passes
+  /// that would otherwise keep every song's lyrics until Nova restarts.
+  Future<String?> loadLyrics(Song song, {bool remember = true}) => remember
+      ? _lyrics[song.id] ??= _readLyrics(song)
+      : _lyrics[song.id] ?? _readLyrics(song);
+
+  Future<String?> _readLyrics(Song song) => _channel
       .invokeMethod<String>('getLyrics', {
         'uri': song.uri.toString(),
         'fileName': _lyricsFileName(song),
@@ -359,7 +370,8 @@ class MusicLibrary {
   /// Saves downloaded lyrics as "Song.lrc" for "Song.flac"; see [_store].
   Future<void> saveDownloadedLyrics(Song song, String lyrics) async {
     await _store(song, '${_lyricsBase(song)}.lrc', lyrics);
-    _lyrics[song.id] = Future.value(lyrics);
+    // Only refreshes a held copy; the rest are read from disk when needed.
+    if (_lyrics.containsKey(song.id)) _lyrics[song.id] = Future.value(lyrics);
   }
 
   /// A saved English translation ("Song.en.lrc"), or null.

@@ -183,7 +183,9 @@ class BulkDownload extends ChangeNotifier {
 
   /// Throws when no lyrics site could be reached.
   Future<void> _lyrics(Song song) async {
-    if (await MusicLibrary().loadLyrics(song) != null) return;
+    if (await MusicLibrary().loadLyrics(song, remember: false) != null) {
+      return;
+    }
     final found = await fetchLyrics(song);
     if (found == null) {
       notFound++;
